@@ -1,0 +1,2302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Weather Risk Explorer | NOAA 2015–2025</title>
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.32.0/mapbox-gl.css" rel="stylesheet">
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.32.0/mapbox-gl.js"></script>
+  <style>
+    /* Palette based on colors cataloged by Sanzo Wada: Slate Color,
+       Deep Slate Green, Ivory Buff, Cream Yellow, Calamine Blue,
+       Apricot Orange, Etruscan Red and Vandyke Red. */
+    :root {
+      --navy: #2c424a;             /* Wada Slate Color */
+      --navy2: #3b5960;
+      --panel: #355058;
+      --text: #fff9eb;
+      --muted: #d2dad6;
+      --accent: #fac55f;           /* Wada Cream Yellow */
+      --accent-coral: #f09082;     /* Wada Coral Red */
+      --accent-cyan: #83ccd2;      /* Wada Calamine Blue */
+      --ivory: #efdba5;            /* Wada Ivory Buff */
+      --line: #6a858b;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0; display: grid;
+      grid-template-columns: minmax(330px, 390px) minmax(0, 1fr);
+      font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+      background: #f8f2e8; color: var(--text);
+    }
+    #sidebar {
+      height: 100vh; overflow-y: auto; min-width: 0;
+      background: var(--navy); color: var(--text);
+      padding: 24px 25px 32px;
+      scrollbar-color: #708b90 var(--navy);
+    }
+    h1 { font-size: 28px; letter-spacing: -.65px; line-height: 1.18; margin: 6px 0 9px; }
+    h2 { font-size: 16px; margin: 24px 0 10px; color: #fff9eb; }
+    p { margin: 7px 0; }
+    .eyebrow { font-size: 11px; letter-spacing: 1.6px; text-transform: uppercase;
+      font-weight: 750; color: var(--accent); }
+    .muted, .helper, #status { color: var(--muted); font-size: 12px; }
+    #status { margin-top: 16px; min-height: 18px; overflow-wrap: anywhere; }
+    .separator { border-top: 1px solid var(--line); opacity: .62; margin: 22px 0; }
+    .section-label { display: block; margin: 19px 0 8px; font-weight: 650; color: #fff9eb; }
+    select {
+      width: 100%; padding: 11px 12px; border-radius: 8px;
+      border: 1px solid #839b9d; background: #36565e;
+      color: #fff9eb; font: inherit; outline-offset: 2px;
+    }
+    select:hover { border-color: var(--accent-cyan); }
+    input[type=range] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+    .year-line { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+    #year-label { font-size: 28px; font-weight: 750; color: var(--accent); }
+    .year-endpoints { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }
+    .metric-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .metric-controls button, #reset-button {
+      padding: 10px 8px; border-radius: 8px; cursor: pointer;
+      font: inherit; border: 1px solid #839b9d;
+      background: var(--navy2); color: #fff9eb;
+    }
+    .metric-controls button:hover, #reset-button:hover { border-color: var(--accent); }
+    .metric-controls button[aria-pressed=true] {
+      background: var(--accent); border-color: var(--accent);
+      color: #243b3d; font-weight: 750;
+    }
+    #reset-button { width: 100%; margin-top: 10px; }
+    button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible {
+      outline: 2px solid var(--accent); outline-offset: 3px;
+    }
+    /* Sidebar navigation: annual data and a year-grouped disaster index. */
+    .view-tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+      background: #1e343b; padding: 5px; border: 1px solid #607d81;
+      border-radius: 10px; margin: 20px 0 20px;
+    }
+    .view-tab {
+      font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+      border: 0; color: #d8e6e1; background: transparent;
+      padding: 11px 8px; border-radius: 7px;
+    }
+    .view-tab[aria-selected="true"] {
+      color: #273e43; background: var(--accent); box-shadow: 0 2px 7px #0002;
+    }
+    .view-tab:not([aria-selected="true"]):hover { background: #3b5960; }
+    .view-panel[hidden] { display: none !important; }
+    .catalog-intro { font-size: 12px; color: var(--muted); margin: 0 0 15px; }
+    .catalog-filter-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+    .catalog-filter-grid label { display: block; margin: 0 0 5px; font-size: 11px; color: var(--muted); }
+    #catalog-search { width: 100%; margin: 14px 0 3px; padding: 11px 12px;
+      background: #36565e; color: #fff9eb; border-radius: 8px;
+      border: 1px solid #839b9d; font: inherit; }
+    #catalog-search::placeholder { color: #cad7d2; }
+    #catalog-count { margin: 12px 0 18px; font-size: 12px; color: #f0dfbc; }
+    .catalog-year-head { margin: 22px 0 10px; display: flex;
+      align-items: baseline; gap: 12px; border-bottom: 1px solid #6a858b;
+      padding-bottom: 7px; }
+    .catalog-year-head strong { font-size: 21px; font-weight: 750; color: var(--accent); }
+    .catalog-year-head span { font-size: 11px; color: var(--muted); }
+    .catalog-card { padding: 14px; background: var(--panel);
+      border: 1px solid #658083; border-left: 3px solid #83ccd2;
+      border-radius: 9px; margin-bottom: 10px; }
+    .catalog-card-title { font-size: 15px; font-weight: 750; line-height: 1.35; margin: 8px 0 10px; }
+    .catalog-date { font-size: 11px; color: #d6e0db; }
+    .catalog-state-label { display: block; font-size: 10px; font-weight: 750;
+      text-transform: uppercase; letter-spacing: .8px; color: #c5d8d3; margin-bottom: 5px; }
+    .catalog-states { display: flex; flex-wrap: wrap; gap: 5px; }
+    .catalog-state { display: inline-block; padding: 4px 8px; border-radius: 5px;
+      font-size: 11px; color: #213c42; background: #b7d8d7; }
+    .catalog-card p { font-size: 12px; color: #e4eae4; margin: 10px 0; }
+    .catalog-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
+    .catalog-actions button { font: inherit; font-weight: 700; font-size: 11px;
+      background: #fac55f; color: #243b3d; border: 1px solid #fac55f;
+      border-radius: 6px; padding: 7px 10px; cursor: pointer; }
+    .catalog-actions button:hover { background: #efdba5; }
+    .catalog-actions a { font-size: 11px; color: #a8e4e2; }
+    .catalog-disclaimer { border-top: 1px solid #6a858b; margin-top: 20px;
+      padding-top: 12px; font-size: 11px; color: var(--muted); }
+    @media (max-width: 385px) {
+      .catalog-filter-grid { grid-template-columns: 1fr; }
+    }
+    .kpi-title { display: flex; align-items: center; justify-content: space-between; gap: 9px; }
+    #selection-name { font-size: 22px; margin: 0; }
+    #selection-mode { font-size: 11px; color: var(--muted); white-space: nowrap; }
+    .kpi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 13px; }
+    .kpi { padding: 14px; background: var(--panel); border: 1px solid #56757a;
+      border-radius: 10px; min-width: 0; }
+    .kpi-label { font-size: 11px; color: #d2dad6; }
+    .kpi-value { font-size: 24px; font-weight: 750; margin-top: 5px;
+      color: #fff9eb; overflow-wrap: anywhere; }
+    #kpi-damage { color: var(--accent); }
+    .chart-wrap { background: var(--panel); padding: 12px 7px 4px;
+      border: 1px solid #56757a; border-radius: 10px; }
+    #trend-chart svg { width: 100%; display: block; height: auto; }
+    #trend-chart text { fill: #e2eae5; font-size: 10px; }
+    #trend-chart .domain, #trend-chart .tick line { stroke: #9ab2b3; }
+    #trend-chart .grid .domain { display: none; }
+    #trend-chart .grid .tick line { stroke: #60777c; }
+    .category-explain { margin-top: 7px; }
+    #notable-heading { margin-bottom: 4px; }
+    #notable-caption { margin-bottom: 13px; }
+    #notable-list { display: grid; gap: 12px; }
+    .notable-card { border: 1px solid #658083; background: var(--panel);
+      border-radius: 10px; padding: 13px; border-left: 4px solid var(--accent-coral); }
+    .notable-meta { color: #d8e1dd; font-size: 11px; line-height: 1.65; }
+    .notable-title { font-size: 15px; font-weight: 750; margin: 6px 0; }
+    .notable-summary { color: #e4eae4; font-size: 12px; margin-bottom: 10px; }
+    .category-tag { display: inline-block; font-weight: 750; font-size: 10px;
+      color: #243b3d; background: var(--ivory); border-radius: 4px;
+      padding: 2px 7px; margin-right: 6px; }
+    .notable-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+    .notable-actions button { color: var(--accent); background: transparent;
+      border: 1px solid #b5c3bd; border-radius: 6px; padding: 6px 10px;
+      font: inherit; font-size: 11px; cursor: pointer; }
+    .notable-actions button:hover { background: #4b6870; }
+    .notable-actions a { font-size: 11px; color: #a8e4e2; text-decoration: underline; }
+    .notable-empty { color: #d9e2db; border: 1px dashed #829799;
+      border-radius: 7px; padding: 13px; font-size: 12px; }
+    .notable-disclaimer { font-size: 11px; color: var(--muted); margin-top: 12px; }
+    #hazard-chart { display: grid; gap: 11px; }
+    .hazard-top { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+    .hazard-value { font-weight: 750; color: var(--accent); white-space: nowrap; }
+    .bar-track { background: #56747a; height: 8px; margin-top: 6px; border-radius: 10px; overflow: hidden; }
+    .bar-fill { height: 100%; background: #f09082; border-radius: 10px; }
+    #map-panel { height: 100vh; position: relative; min-width: 0; background: #eae9dc; }
+    #map { position: absolute; inset: 0; }
+    #legend { position: absolute; z-index: 2; right: 16px; bottom: 36px;
+      padding: 14px 17px; border-radius: 10px;
+      background: #fffaf0f5; color: #2c424a; min-width: 174px;
+      box-shadow: 0 5px 24px #233b3b25; font-size: 12px; }
+    #legend strong { display: block; margin-bottom: 10px; }
+    .legend-entry { display: flex; align-items: center; gap: 8px; margin: 7px 0; }
+    .swatch { display: block; width: 16px; height: 14px; border: 1px solid #2c424a22;
+      border-radius: 3px; flex: 0 0 auto; }
+    #map-hint { position: absolute; z-index: 1; top: 16px; left: 16px;
+      background: #fffaf0ef; color: #2c424a;
+      padding: 11px 14px; font-size: 12px; border-radius: 8px;
+      box-shadow: 0 3px 10px #233b3b16; }
+    #map-error { position: absolute; z-index: 10; left: 16px; top: 76px; right: 16px;
+      max-width: 620px; background: #fffaf0; border: 2px solid #ca503d;
+      color: #2c424a; border-radius: 10px; padding: 13px 16px;
+      box-shadow: 0 8px 30px #0002; white-space: pre-line; }
+    #map-error[hidden] { display: none; }
+    .mapboxgl-popup-content { color: #2c424a; background: #fffaf0; padding: 12px 15px;
+      border-radius: 8px; font-size: 13px; }
+    .popup-heading { font-weight: 750; font-size: 15px; margin-bottom: 5px; }
+
+
+    /* About control at the top right, clear of Mapbox navigation controls. */
+    #about-open {
+      position: absolute; top: 16px; right: 16px; z-index: 5;
+      display: inline-flex; align-items: center; gap: 9px;
+      border: 1px solid #c7d2cb; border-radius: 9px; padding: 10px 15px;
+      background: #fffaf0f7; color: #2c424a;
+      box-shadow: 0 4px 18px #223d422b; font: inherit; font-size: 13px;
+      font-weight: 750; cursor: pointer;
+    }
+    #about-open:hover { background: #efdba5; border-color: #bead78; }
+    #about-open .about-icon { display: grid; place-items: center;
+      width: 20px; height: 20px; border-radius: 50%; border: 2px solid #3b5960;
+      font: 800 12px/1 Arial, sans-serif; }
+    #map-panel .mapboxgl-ctrl-top-right { top: 57px; }
+    /* Rubric: visible scale bar, positioned away from the bottom-left timeline. */
+    #map-panel .mapboxgl-ctrl-bottom-left {
+      bottom: auto;
+      top: 120px;
+      left: 5px;
+      z-index: 3;
+    }
+    #map-panel .mapboxgl-ctrl-scale {
+      border: 2px solid #46636a;
+      border-top: none;
+      color: #2c424a;
+      background: rgba(255, 250, 240, 0.94);
+      font: 600 11px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+      padding: 2px 6px;
+      text-align: center;
+      box-shadow: 0 2px 8px #20353d2e;
+    }
+    .author-credit {
+      margin: 12px 0 18px;
+      padding: 9px 11px;
+      border-left: 3px solid var(--accent-cyan);
+      color: #dbe6df;
+      background: #355058;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+    .author-credit strong { color: #fff9eb; }
+
+    .about-modal {
+      position: fixed; inset: 0; margin: auto; width: min(740px, calc(100vw - 32px));
+      max-width: none; max-height: min(88dvh, 840px); padding: 0;
+      border: 1px solid #b5c5bf; border-radius: 17px;
+      background: #faf6ec; color: #2c424a;
+      box-shadow: 0 24px 70px #071c25a6; overflow: auto;
+    }
+    .about-modal::backdrop { background: rgba(18,37,42,.67); backdrop-filter: blur(3px); }
+    .about-header { display: flex; justify-content: space-between; gap: 18px;
+      align-items: flex-start; padding: 26px 29px 24px;
+      background: #2c424a; border-bottom: 4px solid #83ccd2; color: #fff9eb; }
+    .about-kicker { font-size: 10px; letter-spacing: 1.8px; font-weight: 800; color: #fac55f; }
+    .about-header h2 { font-size: 27px; letter-spacing: -.5px; margin: 7px 0 9px; color: #fff9eb; }
+    .about-header p { max-width: 510px; font-size: 13px; color: #d7e6e0; line-height: 1.65; }
+    #about-close { flex-shrink: 0; border: 1px solid #819b9c; border-radius: 8px;
+      padding: 6px 11px; background: #46626a; color: #fff9eb;
+      font: inherit; font-size: 12px; cursor: pointer; }
+    #about-close:hover { background: #597a7e; }
+    .about-body { padding: 25px 29px 29px; }
+    .about-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 13px; }
+    .about-card { background: #fffefa; border: 1px solid #cbd9d4;
+      border-radius: 10px; padding: 17px 18px; }
+    .about-card h3 { margin: 0 0 8px; font-size: 15px; color: #2d4a51; }
+    .about-card p, .about-card li { color: #486268; font-size: 12px; line-height: 1.65; }
+    .about-card ul { padding-left: 18px; margin: 8px 0 0; }
+    .about-notes { border-top: 1px solid #ccd7d1; padding-top: 17px; margin-top: 21px; }
+    .about-notes h3 { margin: 0 0 8px; font-size: 14px; color: #2c424a; }
+    .about-notes p { font-size: 12px; color: #52696b; line-height: 1.65; }
+    .about-notes a { color: #216879; text-decoration: underline; }
+    @media (max-width: 650px) {
+      #about-open { top: 10px; right: 10px; padding: 8px 11px; }
+      #map-panel .mapboxgl-ctrl-top-right { top: 49px; }
+      .about-grid { grid-template-columns: 1fr; }
+      .about-header { padding: 19px; }
+      .about-header h2 { font-size: 22px; }
+      .about-body { padding: 16px; }
+    }
+
+    /* Dedicated Wada-inspired catalog dialog: map remains visible behind it. */
+    .view-tab[aria-current="page"] {
+      color: #273e43; background: var(--accent); box-shadow: 0 2px 7px #0002;
+    }
+    .view-tab:not([aria-current="page"]):hover { background: #3b5960; }
+    .catalog-modal {
+      position: fixed; inset: 0; margin: auto;
+      width: min(1160px, calc(100vw - 48px));
+      height: min(88dvh, 880px); max-height: 95dvh; max-width: none;
+      border: 1px solid #c6cdc4; border-radius: 18px; padding: 0;
+      background: #faf6ec; color: #263d44; overflow: hidden;
+      box-shadow: 0 28px 80px #071c25a6;
+    }
+    .catalog-modal[open] { display: flex; flex-direction: column; }
+    .catalog-modal::backdrop { background: rgba(18, 37, 42, .69); backdrop-filter: blur(3px); }
+    .catalog-modal-header {
+      flex: 0 0 auto; display: flex; gap: 18px; align-items: flex-start;
+      justify-content: space-between; padding: 25px 31px 23px;
+      background: #2c424a; color: #fff9eb; border-bottom: 4px solid #83ccd2;
+    }
+    .catalog-kicker { color: #fac55f; font-size: 10px; font-weight: 800;
+      letter-spacing: 1.8px; margin-bottom: 7px; }
+    #catalog-title { color: #fff9eb; font-size: clamp(25px, 3vw, 34px);
+      line-height: 1.12; margin: 0 0 8px; letter-spacing: -.6px; }
+    #catalog-description { font-size: 13px; color: #d7e6e0;
+      margin: 0; max-width: 790px; line-height: 1.55; }
+    .catalog-close {
+      display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px;
+      background: #46626a; border: 1px solid #819b9c; color: #fff9eb;
+      border-radius: 8px; padding: 6px 11px; font: inherit;
+      font-size: 12px; cursor: pointer;
+    }
+    .catalog-close:hover { background: #597a7e; }
+    .catalog-close span:first-child { font-size: 21px; line-height: 1; }
+    .catalog-modal-body { display: grid; grid-template-columns: 258px minmax(0,1fr);
+      flex: 1; min-height: 0; overflow: hidden; }
+    .catalog-modal-filters { background: #eee8dc; border-right: 1px solid #cfd7d0;
+      padding: 25px 21px 20px; overflow-y: auto; scrollbar-color: #b5c2ba #eee8dc; }
+    .catalog-filter-title { font-size: 11px; font-weight: 800; letter-spacing: 1.4px;
+      color: #a64c3a; }
+    .catalog-filter-hint { font-size: 12px; color: #5c7377; margin: 7px 0 17px; }
+    .catalog-modal .catalog-filter-grid { display: grid; grid-template-columns: 1fr; gap: 13px; }
+    .catalog-modal .catalog-filter-grid label, .catalog-filter-label {
+      display: block; margin: 0 0 6px; font-size: 12px; font-weight: 700;
+      color: #334f56; }
+    .catalog-modal .catalog-filter-label { margin: 17px 0 7px; }
+    .catalog-modal select, .catalog-modal #catalog-search {
+      display: block; width: 100%; min-width: 0; margin: 0;
+      border: 1px solid #a4b8b5; border-radius: 7px; padding: 10px 9px;
+      background: #fffdf5; color: #263d44; font: inherit; font-size: 12px;
+    }
+    .catalog-modal #catalog-search::placeholder { color: #74888a; }
+    .catalog-clear { margin-top: 14px; padding: 9px 12px; width: 100%;
+      background: transparent; border: 1px solid #7c9997; border-radius: 7px;
+      color: #36535a; font-weight: 700; font-size: 12px; cursor: pointer; }
+    .catalog-clear:hover { background: #dde9e2; }
+    .catalog-modal .catalog-disclaimer { border-top: 1px solid #c4cec7;
+      color: #5c6c6d; font-size: 11px; line-height: 1.55;
+      padding-top: 14px; margin-top: 24px; }
+    .catalog-modal-results { min-height: 0; overflow-y: auto; padding: 23px 30px 30px;
+      background: #faf6ec; scrollbar-color: #a4b5b2 #faf6ec; }
+    .catalog-results-summary { display: flex; justify-content: space-between;
+      align-items: center; flex-wrap: wrap; gap: 12px; }
+    .catalog-results-eyebrow { font-size: 10px; font-weight: 800;
+      letter-spacing: 1.5px; color: #ac5f44; }
+    .catalog-results-summary h3 { font-size: 21px; margin: 3px 0 5px;
+      color: #2c424a; letter-spacing: -.3px; }
+    .catalog-results-summary h3 span { font-weight: 400; color: #688184; }
+    .catalog-modal #catalog-count { margin: 4px 0; padding: 7px 12px;
+      border-radius: 20px; background: #e2ebe7; color: #36545a;
+      font-size: 11px; font-weight: 750; }
+    .catalog-year-group { margin: 22px 0 8px; }
+    .catalog-modal .catalog-year-head { display:flex; align-items:center; gap:12px;
+      margin: 0 0 13px; padding: 0 0 7px; border-bottom:1px solid #c7d5d0; }
+    .catalog-modal .catalog-year-head strong { color: #b74f3e; font-size: 26px; }
+    .catalog-modal .catalog-year-head span { color: #647d7d; font-size: 12px; }
+    .catalog-card-grid { display: grid;
+      grid-template-columns: repeat(2,minmax(0,1fr)); gap: 13px; }
+    .catalog-modal .catalog-card { display:flex; flex-direction:column; margin:0;
+      padding: 17px 17px 15px; background: #fffef8; color: #2c424a;
+      border: 1px solid #ccd9d3; border-left: 4px solid #ca503d;
+      border-radius: 10px; box-shadow: 0 2px 8px #203f4220; }
+    .catalog-modal .catalog-card-title { font-size: 17px; line-height: 1.3;
+      color: #293e45; margin: 12px 0 12px; }
+    .catalog-modal .category-tag { display: inline-block; background: #efdba5;
+      font-size: 10px; color: #2c424a; margin-right: 8px; }
+    .catalog-modal .catalog-date { font-size: 11px; color: #60797b; }
+    .catalog-modal .catalog-state-label { color: #697e7a; font-size: 10px; }
+    .catalog-modal .catalog-state { color: #23505a; background: #e0f0ed;
+      font-size: 11px; padding: 5px 8px; border:1px solid #c4dcdb; }
+    .catalog-modal .catalog-card p { color: #4d666a; font-size: 12px;
+      line-height: 1.5; flex: 1; margin: 13px 0 13px; }
+    .catalog-modal .catalog-actions { border-top: 1px solid #e1e9e3;
+      margin-top: auto; padding-top: 12px; gap: 10px; }
+    .catalog-modal .catalog-actions button { background: #2c555f; color: #fff9eb;
+      border-color: #2c555f; font-size: 12px; padding: 8px 11px; }
+    .catalog-modal .catalog-actions button:hover { background: #38717a; }
+    .catalog-modal .catalog-actions a { color: #2b646f; font-size: 11px; }
+    .catalog-modal .notable-empty { color: #35545d; background: #fffefa;
+      border-color: #a5bab6; }
+    @media (max-width: 950px) {
+      .catalog-card-grid { grid-template-columns: 1fr; }
+      .catalog-modal-body { grid-template-columns: 225px minmax(0,1fr); }
+      .catalog-modal-results { padding: 20px; }
+    }
+    @media (max-width: 650px) {
+      .catalog-modal { width: calc(100vw - 16px); height: 94dvh; border-radius: 13px; }
+      .catalog-modal-header { padding: 19px 17px 16px; }
+      #catalog-description { font-size: 11px; }
+      .catalog-close { padding: 5px 8px; }
+      .catalog-close .close-word { display:none; }
+      .catalog-modal-body { display:flex; flex-direction:column; overflow:hidden; }
+      .catalog-modal-filters { flex:0 0 auto; overflow:visible;
+        padding: 13px 16px; border-right:0; border-bottom:1px solid #cfd7d0; }
+      .catalog-filter-title, .catalog-filter-hint, .catalog-modal .catalog-disclaimer { display:none; }
+      .catalog-modal .catalog-filter-grid { grid-template-columns: 1fr 1fr; gap: 9px; }
+      .catalog-modal .catalog-filter-label { margin: 8px 0 4px; }
+      .catalog-modal select, .catalog-modal #catalog-search { padding: 7px; font-size: 12px; }
+      .catalog-clear { margin-top:8px; padding:7px; }
+      .catalog-modal-results { min-height:0; flex:1; overflow:auto; padding: 15px 15px 25px; }
+      .catalog-results-summary h3 { font-size:18px; }
+      .catalog-modal .catalog-card { padding: 13px; }
+    }
+    @media (max-width: 760px) {
+      body { display: block; }
+      #sidebar { height: auto; max-height: none; }
+      #map-panel { height: 70vh; min-height: 440px; }
+      #map-hint { max-width: calc(100% - 90px); }
+    }
+
+    /* State Profile: focused exploration, independent from the national controls. */
+    .state-modal {
+      position: fixed; inset: 0; width: min(1160px, calc(100vw - 34px));
+      height: min(91dvh, 940px); max-width: none; max-height: none;
+      margin: auto; padding: 0; border: 1px solid #92aba9;
+      border-radius: 17px; color: #2c424a; background: #f9f5ec;
+      box-shadow: 0 25px 85px #0c2229a6; overflow: hidden;
+    }
+    .state-modal[open] { display:flex; flex-direction:column; }
+    .state-modal::backdrop { background: rgba(14,35,42,.72); backdrop-filter: blur(4px); }
+    .state-header { display:flex; justify-content:space-between; gap:18px;
+      align-items:flex-start; padding:22px 28px 20px; flex:0 0 auto;
+      background: #2c424a; color:#fff9eb; border-bottom:4px solid #83ccd2; }
+    .state-kicker { color:#fac55f; text-transform:uppercase; letter-spacing:1.7px;
+      font-weight:800; font-size:10px; }
+    .state-header h2 { color:#fff9eb; font-size:30px; letter-spacing:-.6px; margin:5px 0 4px; }
+    .state-header p { color:#d2e0d9; font-size:12px; margin:0; }
+    .state-close { background:#46626a; color:#fff9eb; border:1px solid #819b9c;
+      border-radius:8px; padding:8px 13px; cursor:pointer; font:inherit;
+      white-space:nowrap; }
+    .state-close:hover { background:#587a80; }
+    .state-columns { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(290px,.85fr);
+      min-height:0; flex:1; }
+    .state-analysis { min-width:0; overflow-y:auto; padding:24px 26px 36px;
+      scrollbar-color:#a4b6b1 #faf6ec; }
+    .state-archive { min-width:0; min-height:0; border-left:1px solid #ccd9d3;
+      background:#eaece6; display:flex; flex-direction:column; }
+    .state-section-head { display:flex; justify-content:space-between; align-items:center;
+      gap:12px; margin:0 0 12px; }
+    .state-section-head h3 { font-size:17px; margin:0; color:#2c424a; }
+    .state-subtle { font-size:11px; color:#577076; }
+    .state-controls { padding:18px; border-radius:11px; border:1px solid #c9d7d2;
+      background:#fffefa; margin-bottom:18px; }
+    .state-slider-row { display:flex; justify-content:space-between; align-items:center; }
+    .state-slider-row label { font-weight:750; font-size:13px; }
+    #profile-year-label { color:#b54a37; font-size:24px; font-weight:800; }
+    .state-controls input[type=range] { margin:8px 0 3px; accent-color:#ba583e; }
+    .state-year-ticks { display:flex; justify-content:space-between; font-size:10px; color:#607b7c; }
+    .state-filter-row { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:15px; }
+    .state-filter-row label { display:block; font-size:11px; font-weight:750; color:#546d70; margin-bottom:5px; }
+    .state-modal select, .state-modal input[type=search] { width:100%; min-width:0;
+      background:#fff; border:1px solid #adc3c1; color:#2c424a;
+      padding:10px; border-radius:7px; font:inherit; font-size:12px; }
+    .state-metric-toggle { display:flex; gap:6px; }
+    .state-metric-toggle button { padding:8px 12px; border:1px solid #c2cfca;
+      background:#f1f3ee; color:#385862; border-radius:7px;
+      cursor:pointer; font:inherit; font-size:12px; }
+    .state-metric-toggle button[aria-pressed=true] { background:#2c555f;
+      color:#fffaf0; border-color:#2c555f; }
+    .state-kpis { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px;
+      margin-bottom:19px; }
+    .state-kpi { background:#fffefa; border:1px solid #ccd9d3;
+      border-top:3px solid #83ccd2; border-radius:10px; padding:14px 13px; }
+    .state-kpi:first-child { border-top-color:#ca503d; }
+    .state-kpi:nth-child(3) { border-top-color:#fac55f; }
+    .state-kpi-label { font-size:11px; color:#567073; }
+    .state-kpi-value { font-weight:800; font-size:23px; color:#2c424a;
+      letter-spacing:-.5px; overflow-wrap:anywhere; margin-top:5px; }
+    .state-kpi-caption { color:#5d7374; font-size:10px; margin-top:3px; }
+    .state-chart-box { background:#fffefa; border:1px solid #ccd9d3;
+      padding:14px 15px; border-radius:11px; margin-bottom:19px; }
+    #profile-trend svg { width:100%; height:auto; display:block; }
+    .state-footnote { color:#5d7477; font-size:11px; margin-top:9px; }
+    .state-hazard-list { display:grid; gap:12px; }
+    .state-hazard-row { display:grid; gap:5px; }
+    .state-hazard-top { display:flex; justify-content:space-between; gap:8px;
+      font-size:12px; color:#29434b; }
+    .state-hazard-top strong { color:#b04e3d; }
+    .state-hazard-track { height:8px; border-radius:5px; background:#dfebe5; overflow:hidden; }
+    .state-hazard-fill { height:100%; border-radius:5px; background:#68aab2; }
+    .state-archive-top { padding:21px 20px 13px; flex:0 0 auto;
+      border-bottom:1px solid #cbd7d2; }
+    .state-archive-top h3 { margin:0 0 5px; font-size:19px; color:#2c424a; }
+    .state-archive-top p { margin:0 0 12px; color:#546e73; font-size:11px; }
+    .state-archive-filters { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
+    .state-archive-filters label { font-size:10px; color:#567073; display:block; margin-bottom:4px; }
+    #profile-disaster-search { margin-top:10px; }
+    #profile-disaster-count { margin-top:8px; font-size:11px; font-weight:750; color:#38616a; }
+    .state-archive-scroll { flex:1; min-height:0; overflow-y:auto;
+      padding:14px 20px 28px; scrollbar-color:#a4b6b1 #eaece6; }
+    .state-event { background:#fffefa; border:1px solid #cbd9d3; border-left:4px solid #ca503d;
+      border-radius:9px; padding:14px; margin-bottom:11px; }
+    .state-event-date { color:#63797b; font-size:10px; }
+    .state-event h4 { color:#2c424a; font-size:15px; line-height:1.3;
+      margin:7px 0 8px; }
+    .state-event p { color:#536b6e; font-size:11px; line-height:1.55; margin:8px 0; }
+    .state-event-actions { display:flex; align-items:center; gap:11px; flex-wrap:wrap;
+      border-top:1px solid #e3ebe6; margin-top:12px; padding-top:10px; }
+    .state-event-actions button, #profile-sync-map { background:#2c555f;
+      border:1px solid #2c555f; color:#fff9eb; border-radius:7px;
+      font:inherit; font-size:11px; padding:8px 11px; cursor:pointer; }
+    .state-event-actions button:hover, #profile-sync-map:hover { background:#38717a; }
+    .state-event-actions a { color:#266b78; font-size:11px; }
+    .state-empty { background:#fffefa; border:1px dashed #9bb7b3;
+      border-radius:8px; padding:15px; color:#49676d; font-size:12px; }
+    .state-sync-row { display:flex; justify-content:space-between; flex-wrap:wrap;
+      align-items:center; gap:12px; margin-top:16px; }
+    @media (max-width:850px) {
+      .state-columns { grid-template-columns:1fr; overflow-y:auto; }
+      .state-analysis { overflow:visible; padding:18px; }
+      .state-archive { overflow:visible; border-left:0; border-top:1px solid #ccd9d3; }
+      .state-archive-scroll { max-height:none; overflow:visible; }
+      .state-archive-top { padding:18px; }
+      .state-modal { height:94dvh; }
+    }
+    @media (max-width:540px) {
+      .state-modal { width:calc(100vw - 12px); border-radius:11px; }
+      .state-header { padding:17px 16px; }
+      .state-header h2 { font-size:24px; }
+      .state-header p { font-size:11px; }
+      .state-close { padding:7px 9px; font-size:11px; }
+      .state-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .state-kpi:nth-child(3) { grid-column:span 2; }
+      .state-kpi-value { font-size:22px; }
+      .state-filter-row { grid-template-columns:1fr; }
+    }
+
+
+    /* National story: Wada-inspired on-map timeline + animated state ranking. */
+    .finding-card { margin: 8px 0 18px; padding: 14px 15px; background: #3b5960;
+      border: 1px solid #789497; border-left: 4px solid #fac55f; border-radius: 11px; }
+    .finding-label { color: #fac55f; font-size: 10px; font-weight: 800; letter-spacing: 1.2px; }
+    .finding-card h2 { margin: 6px 0; font-size: 16px; line-height: 1.3; }
+    .finding-card p { color: #e0eae3; font-size: 12px; line-height: 1.55; }
+    #finding-play { margin-top: 9px; padding: 8px 12px; background: #fac55f;
+      color: #253d43; border: 0; border-radius: 7px; cursor: pointer;
+      font: inherit; font-weight: 800; font-size: 12px; }
+    #story-toggle { position: absolute; z-index: 5; left: 16px; top: 71px;
+      background: #fffaf0f5; color: #2c424a; border: 1px solid #a8beba;
+      border-radius: 7px; padding: 7px 12px; font: inherit; font-size: 11px;
+      font-weight: 750; cursor: pointer; box-shadow: 0 4px 14px #18333d20; }
+    #story-toggle:hover { background: #efdba5; }
+    #story-panel { position: absolute; z-index: 4; left: 16px; bottom: 16px;
+      width: min(466px, calc(100% - 32px)); max-height: min(74vh, 760px);
+      overflow-y: auto; overscroll-behavior: contain;
+      padding: 18px 20px 16px; border: 1px solid #bed0c6; border-top: 5px solid #83ccd2;
+      border-radius: 13px; background: #fffaf2f7; color: #2c424a;
+      box-shadow: 0 12px 45px #0a27394d; scrollbar-color: #9dafaa #f8f3eb; }
+    #story-panel[hidden] { display: none !important; }
+    .story-topline { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; }
+    .story-eyebrow { color: #b74f39; font-size: 10px; font-weight: 850; letter-spacing: 1px; }
+    .story-topline h2 { font-size: 19px; line-height: 1.25; color: #2c424a; margin: 4px 0 14px; }
+    .story-year-bubble { background: #2c424a; color: #fff9eb; border-radius: 8px;
+      padding: 7px 11px; font-weight: 800; font-size: 20px; }
+    .story-primary-metric { display: grid; grid-template-columns: 1.15fr .85fr;
+      gap: 9px; margin-bottom: 12px; }
+    .story-primary-metric > div { background: #f1ece0; border: 1px solid #d5dacd;
+      padding: 11px 10px; border-radius: 9px; min-width: 0; }
+    .story-metric-title { display: block; font-size: 10px; font-weight: 750; color: #52666b; }
+    .story-primary-metric strong { display: block; font-size: 24px; letter-spacing: -.7px;
+      color: #a94330; line-height: 1.25; margin-top: 4px; overflow-wrap: anywhere; }
+    #story-annual { color: #2c6370; font-size: 20px; }
+    .story-muted { display: block; font-size: 10px; color: #617476; margin-top: 3px; }
+    .story-progress-meta { display:flex; justify-content:space-between; gap:10px;
+      font-size:10px; color:#597276; margin: 3px 0 5px; }
+    #story-share { color:#b74f39; font-weight:850; }
+    .story-progress-track { height: 6px; background: #d1ded7; border-radius: 9px; overflow: hidden; }
+    #story-progress { height: 100%; width: 0%; background: #c65f44; transition: width .4s; }
+    .story-year-row { display: flex; justify-content: space-between; margin: 10px 0 1px;
+      font-size: 11px; font-weight: 750; }
+    #story-slider { width: 100%; accent-color: #bd5941; }
+    #story-year-output { font-size: 14px; color: #ad4836; font-weight: 800; }
+    .story-year-ticks { display: flex; justify-content: space-between;
+      font-size: 10px; color: #6d7e7d; margin-bottom: 10px; }
+    .story-buttons { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 11px; }
+    .story-buttons button { border: 1px solid #a8beba; border-radius: 7px;
+      background: #f3f1e8; color: #2c424a; padding: 8px 10px;
+      font: inherit; font-size: 11px; font-weight: 750; cursor: pointer; }
+    #story-play { background: #2c595f; color: #fffaf1; border-color: #2c595f; }
+    .story-buttons label { font-size: 10px; color: #526c70; margin-left: auto; }
+    #story-speed { width: auto; max-width: 92px; font-size: 11px; padding: 6px;
+      color: #2c424a; background: #fffaf2; border: 1px solid #a8beba; }
+    .story-map-mode { display:flex; gap: 6px; align-items: center; flex-wrap: wrap;
+      margin-bottom: 13px; }
+    .story-map-mode span { color: #5d7274; font-size: 11px; margin-right: 3px; }
+    .story-map-mode button, .story-rank-mode button { border: 1px solid #b9cbc4;
+      background: #f0f0e6; color: #405c61; border-radius: 6px;
+      padding: 6px 9px; font: inherit; font-size: 10px; cursor: pointer; }
+    .story-map-mode button[aria-pressed=true], .story-rank-mode button[aria-pressed=true] {
+      color: #fffdf5; background: #3d6770; border-color: #3d6770; }
+    .story-section-head { display:flex; justify-content: space-between; align-items: baseline;
+      gap: 12px; padding-top: 12px; border-top: 1px solid #d1dcd3; }
+    .story-section-head h3 { font-size: 13px; color: #2c424a; margin: 0 0 7px; }
+    #story-rank-period { font-size: 10px; color: #687b7a; }
+    .story-rank-mode { display:flex; flex-wrap:wrap; gap: 6px; margin-bottom: 11px; }
+    .story-ranking { display: grid; gap: 9px; }
+    .story-rank-head { display:flex; align-items: baseline; justify-content: space-between;
+      gap: 8px; font-size: 12px; font-weight: 750; }
+    .story-rank-state { color: #2c424a; font: inherit; background: none; border:0;
+      text-align:left; cursor:pointer; padding:0; text-decoration: underline; text-decoration-color: #a8c1bf; }
+    .story-rank-number { color: #b85039; font-variant-numeric: tabular-nums; }
+    .story-rank-track { height: 10px; overflow: hidden; background: #dce5da; border-radius: 6px; margin-top: 4px; }
+    .story-rank-fill { height: 100%; width: 0%; border-radius: 6px;
+      background: #83aeb5; transition: width .48s ease-out; }
+    .story-ranking > div:first-child .story-rank-fill { background:#bc624b; }
+    .story-ranking > div:nth-child(2) .story-rank-fill { background:#d9a45e; }
+    .story-insight { background: #e7ece4; border-left: 3px solid #c15d45;
+      padding: 9px 11px; border-radius: 5px; color: #355259;
+      font-size: 11px; line-height: 1.5; margin: 13px 0 8px; }
+    .story-caveat { font-size: 10px; line-height: 1.45; color:#64787a; }
+    @media (max-width: 1100px) {
+      #story-panel { max-height: 57vh; }
+    }
+    @media (max-width: 760px) {
+      #story-panel { width: calc(100% - 24px); left: 12px; bottom: 12px;
+        max-height: 55vh; padding: 13px; }
+      #story-toggle { left: 12px; top: 64px; }
+      #map-panel .mapboxgl-ctrl-bottom-left { top: 111px; left: 2px; }
+      #legend { bottom: auto; top: 122px; right: 12px; padding: 8px; font-size: 10px; min-width: 140px; }
+      .story-primary-metric strong { font-size: 21px; }
+    }
+  </style>
+</head>
+<body>
+  <aside id="sidebar">
+    <div class="eyebrow">NOAA Storm Events · 2015–2025</div>
+    <h1>Weather Risk Explorer</h1>
+    <p class="muted">Explore where severe-weather reports and estimated property losses are concentrated across the United States.</p>
+    <p class="author-credit"><strong>Created by Nicholas Jung</strong><br>
+      University of Washington · GEOG 458</p>
+
+    <nav class="view-tabs" aria-label="Weather Risk Explorer sections">
+      <button id="tab-annual" class="view-tab" type="button" aria-current="page">Annual overview</button>
+      <button id="tab-catalog" class="view-tab" type="button"
+        aria-haspopup="dialog" aria-expanded="false" aria-controls="catalog-dialog">Disaster catalog ↗</button>
+    </nav>
+
+    <section id="annual-view" class="view-panel" aria-label="Annual weather risk overview">
+    <section class="finding-card" aria-labelledby="finding-title">
+      <div class="finding-label">THE RESEARCH ANSWER</div>
+      <h2 id="finding-title">Losses are uneven, not a steady climb</h2>
+      <p id="research-answer">Calculating the national trend from NOAA data…</p>
+      <button id="finding-play" type="button">▶ Watch the national timeline</button>
+    </section>
+    <label class="section-label" for="year-slider">Reporting year</label>
+    <div class="year-line"><span class="muted">View records for</span><output id="year-label" for="year-slider">2023</output></div>
+    <input id="year-slider" type="range" min="2015" max="2025" step="1" value="2023">
+    <div class="year-endpoints"><span>2015</span><span>2025</span></div>
+
+    <span class="section-label" id="metric-heading">Map variable</span>
+    <div class="metric-controls" role="group" aria-labelledby="metric-heading">
+      <button type="button" data-metric="damage" aria-pressed="true">Property damage</button>
+      <button type="button" data-metric="events" aria-pressed="false">Event records</button>
+    </div>
+
+    <label class="section-label" for="category-select">Hazard category</label>
+    <select id="category-select" aria-describedby="category-note">
+      <option value="all">All hazard categories</option>
+    </select>
+    <p class="helper category-explain" id="category-note">Filters the map, chart, totals, and notable events for the selected year.</p>
+
+    <label class="section-label" for="state-select">Find a state</label>
+    <select id="state-select"><option value="">All 50 states + DC</option></select>
+    <button type="button" id="reset-button">Reset all filters &amp; map view</button>
+    <p class="helper">Hover a state to preview it. Click to pin a state and compare its history.</p>
+
+    <div class="separator"></div>
+    <div class="kpi-title">
+      <h2 id="selection-name">United States</h2>
+      <span id="selection-mode">All states</span>
+    </div>
+    <p class="muted">Values for <span id="kpi-year">2023</span></p>
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi-label">Event records</div><div id="kpi-events" class="kpi-value">—</div></div>
+      <div class="kpi"><div class="kpi-label">Reported property loss</div><div id="kpi-damage" class="kpi-value">—</div></div>
+    </div>
+
+    <h2 id="trend-heading">2015–2025 trend</h2>
+    <div class="chart-wrap"><div id="trend-chart"></div></div>
+    <p id="trend-note" class="helper">Annual trend for the current area.</p>
+
+    <h2 id="hazard-heading">Most impactful hazard types</h2>
+    <div id="hazard-chart" aria-live="polite"></div>
+    <p class="helper">Ranked for the selected year and geographic area.</p>
+
+    <div class="separator"></div>
+    <h2 id="notable-heading">Notable disasters · 2023</h2>
+    <p id="notable-caption" class="helper">Selected historical events for the current reporting year.</p>
+    <div id="notable-list" aria-live="polite"></div>
+    <p class="notable-disclaimer">Curated historical examples, not a ranking calculated from Storm Events.
+      Selecting a card focuses its representative state and hazard category;
+      map values include <strong>all</strong> matching NOAA records, not just that disaster.
+      Related impacts may be recorded under multiple hazard types.</p>
+
+    </section>
+
+    <div class="separator"></div>
+    <p class="helper"><strong>Source:</strong> NOAA Storm Events (2015–2025); U.S. Census TIGER/Line 2023 state boundaries.</p>
+    <p class="helper"><strong>Interpretation:</strong> Counts are NOAA event records, not unique disasters. Damage is an estimate, not total economic loss; amounts are nominal (not inflation-adjusted). Marine reporting areas and U.S. territories are excluded.</p>
+    <p id="status" role="status">Preparing map and analytical datasets…</p>
+  </aside>
+
+  <main id="map-panel" aria-label="Interactive US state weather risk choropleth">
+    <div id="map"></div>
+    <button id="about-open" type="button" aria-haspopup="dialog" aria-controls="about-dialog" aria-expanded="false">
+      <span class="about-icon" aria-hidden="true">i</span> About
+    </button>
+    <div id="map-error" role="alert" hidden></div>
+    <div id="map-hint">Click a state to open its full historical profile</div>
+    <button id="story-toggle" type="button" aria-controls="story-panel" aria-expanded="true">Hide national timeline</button>
+    <section id="story-panel" aria-label="National damage timeline and state ranking">
+      <div class="story-topline">
+        <div>
+          <span class="story-eyebrow">NATIONAL DATA STORY · 2015–2025</span>
+          <h2>How did the losses accumulate?</h2>
+        </div>
+        <span class="story-year-bubble" id="story-year-label">2023</span>
+      </div>
+      <div class="story-primary-metric">
+        <div><span class="story-metric-title">Cumulative reported property loss</span>
+          <strong id="story-cumulative">—</strong>
+          <span class="story-muted">2015 through selected year</span>
+        </div>
+        <div><span class="story-metric-title">Added during this year</span>
+          <strong id="story-annual">—</strong>
+          <span class="story-muted">Yearly reported damage</span>
+        </div>
+      </div>
+      <div class="story-progress-meta"><span>Share of 2015–2025 reported losses</span><strong id="story-share">—</strong></div>
+      <div class="story-progress-track"><div id="story-progress"></div></div>
+      <div class="story-year-row"><label for="story-slider">Timeline</label><output id="story-year-output" for="story-slider">2023</output></div>
+      <input id="story-slider" type="range" min="2015" max="2025" step="1" value="2023" aria-label="National story year">
+      <div class="story-year-ticks"><span>2015</span><span>2020</span><span>2025</span></div>
+      <div class="story-buttons">
+        <button id="story-play" type="button" aria-pressed="false">▶ Play from 2015</button>
+        <button id="story-restart" type="button">↺ Restart</button>
+        <label for="story-speed">Speed</label>
+        <select id="story-speed" aria-label="Playback speed">
+          <option value="1800">Slow</option>
+          <option value="1100" selected>Normal</option>
+          <option value="650">Fast</option>
+        </select>
+      </div>
+      <div class="story-map-mode" role="group" aria-label="Map time aggregation">
+        <span>Map colors</span>
+        <button type="button" data-story-map="annual" aria-pressed="true">This year</button>
+        <button type="button" data-story-map="cumulative" aria-pressed="false">To date</button>
+      </div>
+      <div class="story-section-head">
+        <h3>Top 5 states by property loss</h3>
+        <span id="story-rank-period">2015–2023</span>
+      </div>
+      <div class="story-rank-mode" role="group" aria-label="State ranking time period">
+        <button type="button" data-story-rank="cumulative" aria-pressed="true">Cumulative since 2015</button>
+        <button type="button" data-story-rank="annual" aria-pressed="false">Selected year only</button>
+      </div>
+      <div id="story-ranking" class="story-ranking" aria-live="polite"></div>
+      <p id="story-insight" class="story-insight">Calculating the national timeline…</p>
+      <p class="story-caveat">Reported NOAA estimates in nominal USD; not total economic losses. The rising cumulative sum is arithmetic, not evidence that disaster risk is increasing. 2025 estimates may be incomplete.</p>
+    </section>
+    <div id="legend" aria-label="Map legend"><strong>Reported property damage</strong></div>
+  </main>
+
+  <!-- Methodology and usage information, accessible from the upper-right map button. -->
+  <dialog id="about-dialog" class="about-modal" aria-labelledby="about-title" aria-describedby="about-description">
+    <header class="about-header">
+      <div>
+        <div class="about-kicker">ABOUT THIS PROJECT</div>
+        <h2 id="about-title">Weather Risk Explorer</h2>
+        <p id="about-description">An interactive look at reported severe-weather events and estimated property damage across the 50 U.S. states and Washington, D.C., from 2015 through 2025.</p>
+      </div>
+      <button id="about-close" type="button" aria-label="Close About dialog">✕ Close</button>
+    </header>
+    <div class="about-body">
+      <div class="about-grid">
+        <section class="about-card">
+          <h3>What you can explore</h3>
+          <p>Compare NOAA event records and property-damage estimates by year, state, and hazard family. The historical chart and hazard ranking follow your selections.</p>
+        </section>
+        <section class="about-card">
+          <h3>How to use the map</h3>
+          <ul>
+            <li>Change the year from 2015 to 2025.</li>
+            <li>Switch between property loss and event count.</li>
+            <li>Filter hazard categories and click a state to open its own 11-year profile, hazard ranking, and disaster archive.</li>
+            <li>Open Disaster Catalog for named historical examples.</li>
+          </ul>
+        </section>
+        <section class="about-card">
+          <h3>Data &amp; geography</h3>
+          <p>NOAA Storm Events records are aggregated by state, year, and hazard category. Boundaries come from the 2023 U.S. Census TIGER/Line state shapefile; a single set of state polygons supports all years.</p>
+        </section>
+        <section class="about-card">
+          <h3>How to interpret results</h3>
+          <p>An event record is not necessarily a distinct disaster. Property damage is reported or estimated, not a full measure of economic losses. Dollar totals are nominal, and zero or missing damage values do not prove no impact occurred.</p>
+        </section>
+      </div>
+      <section class="about-notes">
+        <h3>Sources &amp; important limitations</h3>
+        <p>Data: <a href="https://www.ncei.noaa.gov/stormevents/" target="_blank" rel="noopener noreferrer">NOAA Storm Events Database</a> · Geography: <a href="https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.html" target="_blank" rel="noopener noreferrer">U.S. Census TIGER/Line</a>. Marine areas and U.S. territories are excluded. Historical records may be revised, and reporting practices vary. The Disaster Catalog is a curated selection of named events, not an exhaustive inventory or a source of event-level loss attribution.</p>
+        <h3>Research finding</h3>
+        <p>Recorded weather-event frequency and reported property losses changed unevenly across 2015–2025. Major damage is concentrated in certain years and states rather than showing a consistent year-by-year increase. The playable timeline shows annual loss contributions and their cumulative sum; accumulated totals rise by definition and do not establish increasing disaster risk.</p>
+        <h3>Interactive mapping technique</h3>
+        <p>The national timeline updates GeoJSON properties using the Mapbox GL JS <code>setData()</code> API. The map's data-driven colors, state rankings, and linked charts respond to the same year and hazard selections. The map uses Mercator for web navigation; state area appears distorted at higher latitudes, so fill color represents values rather than area.</p>
+        <p><strong>Author:</strong> Nicholas Jung · University of Washington · GEOG 458.</p>
+        <p>This is a historical exploratory visualization, not a forecast of future disaster risk or a property-level insurance assessment.</p>
+      </section>
+    </div>
+  </dialog>
+
+  <!-- The catalog is a full-screen overlay, not a scroll-constrained sidebar tab. -->
+  <dialog id="catalog-dialog" class="catalog-modal" aria-labelledby="catalog-title"
+    aria-describedby="catalog-description">
+    <header class="catalog-modal-header">
+      <div>
+        <div class="catalog-kicker">THE DISASTER ARCHIVE · 2015–2025</div>
+        <h2 id="catalog-title">Disaster Catalog</h2>
+        <p id="catalog-description">Explore notable U.S. weather disasters by year and affected state. Select an event to see its state and hazard category on the map.</p>
+      </div>
+      <button type="button" id="catalog-close" class="catalog-close" aria-label="Close disaster catalog">
+        <span aria-hidden="true">×</span> <span class="close-word">Close</span>
+      </button>
+    </header>
+    <div class="catalog-modal-body">
+      <aside class="catalog-modal-filters" aria-label="Disaster catalog filters">
+        <div class="catalog-filter-title">BROWSE THE ARCHIVE</div>
+        <p class="catalog-filter-hint">Refine the catalog using any combination of filters.</p>
+        <div class="catalog-filter-grid">
+          <div>
+            <label for="catalog-year">Year</label>
+            <select id="catalog-year"><option value="all">All years</option></select>
+          </div>
+          <div>
+            <label for="catalog-category">Hazard category</label>
+            <select id="catalog-category"><option value="all">All categories</option></select>
+          </div>
+        </div>
+        <label for="catalog-state" class="catalog-filter-label">Affected state</label>
+        <select id="catalog-state"><option value="all">All listed states</option></select>
+        <label for="catalog-search" class="catalog-filter-label">Search disasters</label>
+        <input id="catalog-search" type="search" placeholder="Search names, places…"
+          aria-label="Search disasters or locations">
+        <button type="button" id="catalog-clear" class="catalog-clear">Clear catalog filters</button>
+        <p class="catalog-disclaimer">Selected documented disasters, not a complete NOAA event inventory. State labels identify representative affected areas. “View on map” shows <strong>all NOAA records</strong> for that state, year, and hazard category—not losses attributable solely to that event.</p>
+      </aside>
+      <section class="catalog-modal-results" aria-label="Notable disasters by year">
+        <div class="catalog-results-summary">
+          <div>
+            <div class="catalog-results-eyebrow">CHRONOLOGICAL COLLECTION</div>
+            <h3>Notable events <span>by year</span></h3>
+          </div>
+          <p id="catalog-count" role="status" aria-live="polite"></p>
+        </div>
+        <div id="catalog-list"></div>
+      </section>
+    </div>
+  </dialog>
+
+
+  <!-- STATE PROFILE MODAL -->
+  <dialog id="state-dialog" class="state-modal" aria-labelledby="profile-title" aria-describedby="profile-description">
+    <header class="state-header">
+      <div>
+        <div class="state-kicker">STATE EXPLORER · NOAA STORM EVENTS · <span id="profile-fips">—</span></div>
+        <h2 id="profile-title">State profile</h2>
+        <p id="profile-description">Isolated historical property-loss estimates and hazard records, 2015–2025.</p>
+      </div>
+      <button type="button" id="profile-close" class="state-close" aria-label="Close state profile">✕ Close</button>
+    </header>
+    <div class="state-columns">
+      <section class="state-analysis" id="state-analysis-top-anchor" aria-label="State metrics and trends">
+        <div class="state-controls">
+          <div class="state-slider-row">
+            <label for="profile-year">State reporting year</label>
+            <output id="profile-year-label" for="profile-year">2023</output>
+          </div>
+          <input id="profile-year" type="range" min="2015" max="2025" step="1" value="2023">
+          <div class="state-year-ticks"><span>2015</span><span>2020</span><span>2025</span></div>
+          <div class="state-filter-row">
+            <div><label for="profile-hazard">Hazard family</label>
+              <select id="profile-hazard"><option value="all">All hazard families</option></select></div>
+            <div><label>Trend variable</label>
+              <div class="state-metric-toggle" role="group" aria-label="State trend variable">
+                <button type="button" data-profile-metric="damage" aria-pressed="true">Property loss</button>
+                <button type="button" data-profile-metric="events" aria-pressed="false">Event records</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="state-kpis" aria-live="polite">
+          <div class="state-kpi"><div class="state-kpi-label">Reported property loss · <span id="profile-kpi-year">2023</span></div>
+            <div class="state-kpi-value" id="profile-damage">—</div>
+            <div class="state-kpi-caption" id="profile-damage-change">Compared with previous year</div></div>
+          <div class="state-kpi"><div class="state-kpi-label">Event records · selected year</div>
+            <div class="state-kpi-value" id="profile-events">—</div>
+            <div class="state-kpi-caption" id="profile-positive">Records with positive property damage: —</div></div>
+          <div class="state-kpi"><div class="state-kpi-label">2015–2025 property loss</div>
+            <div class="state-kpi-value" id="profile-total">—</div>
+            <div class="state-kpi-caption">State total · current hazard filter</div></div>
+        </div>
+        <div class="state-chart-box">
+          <div class="state-section-head"><h3 id="profile-trend-heading">Property loss over time</h3>
+            <span class="state-subtle">Click chart points to change year</span></div>
+          <div id="profile-trend"></div>
+          <p class="state-footnote">Nominal USD; NOAA-reported estimates, not total economic loss. Event records do not equal unique disasters.</p>
+        </div>
+        <div class="state-chart-box">
+          <div class="state-section-head"><h3 id="profile-hazards-heading">Hazards by property damage</h3>
+            <span class="state-subtle" id="profile-hazard-year">2023</span></div>
+          <div id="profile-hazards" class="state-hazard-list"></div>
+          <div class="state-sync-row"><p class="state-footnote">Hazard totals reflect all NOAA reports for the chosen state and year.</p>
+            <button id="profile-sync-map" type="button">Apply to national map</button></div>
+        </div>
+      </section>
+      <aside class="state-archive" aria-label="State disaster archive">
+        <div class="state-archive-top">
+          <h3>Notable disasters</h3>
+          <p>Browse all <strong>curated catalog entries</strong> associated with this state across 2015–2025, independent of the statistics year.</p>
+          <div class="state-archive-filters">
+            <div><label for="profile-disaster-year">Disaster year</label>
+              <select id="profile-disaster-year"><option value="all">All years</option></select></div>
+            <div><label for="profile-disaster-category">Category</label>
+              <select id="profile-disaster-category"><option value="all">All categories</option></select></div>
+          </div>
+          <input type="search" id="profile-disaster-search" aria-label="Search state disasters" placeholder="Search disaster names, dates, places…">
+          <div id="profile-disaster-count" role="status"></div>
+        </div>
+        <div class="state-archive-scroll" id="profile-disaster-list"></div>
+      </aside>
+    </div>
+  </dialog>
+
+  <script>
+    // Public Mapbox token carried over from your earlier GEOG 458 lab HTML.
+    // Replace it if your token has been rotated or domain-restricted.
+    // Splitting the string does not conceal it from the browser or repository.
+    const tokenPart1 = 'pk.eyJ1Ijoibmp1bmcwMyIsImEiOiJjbXY1az';
+    const tokenPart2 = 'RncjAwMXMyMnlxM3JqZWdoMW9nIn0.CZDz0PrR6ITIlbibWP9PzQ';
+    const MAPBOX_TOKEN = tokenPart1 + tokenPart2;
+
+    const DAMAGE_CLASSES = [
+      { min: 0, color: '#f5f2e8', label: '$0 recorded' },
+      { min: 1, color: '#efdba5', label: 'Under $10M' },
+      { min: 1e7, color: '#fac55f', label: '$10M–$100M' },
+      { min: 1e8, color: '#f18f44', label: '$100M–$1B' },
+      { min: 1e9, color: '#ca503d', label: '$1B–$5B' },
+      { min: 5e9, color: '#8c1d19', label: '$5B+' }
+    ];
+    const CUMULATIVE_DAMAGE_CLASSES = [
+      { min: 0, color: '#f5f2e8', label: '$0 recorded' },
+      { min: 1, color: '#efdba5', label: 'Under $100M' },
+      { min: 1e8, color: '#fac55f', label: '$100M–$1B' },
+      { min: 1e9, color: '#f18f44', label: '$1B–$5B' },
+      { min: 5e9, color: '#ca503d', label: '$5B–$20B' },
+      { min: 2e10, color: '#8c1d19', label: '$20B+' }
+    ];
+    const CUMULATIVE_EVENT_CLASSES = [
+      { min: 0, color: '#f5f2e8', label: '0 records' },
+      { min: 1, color: '#c8e7e9', label: '1–2,499' },
+      { min: 2500, color: '#b0cfd7', label: '2,500–9,999' },
+      { min: 10000, color: '#83ccd2', label: '10,000–24,999' },
+      { min: 25000, color: '#008ea5', label: '25,000–49,999' },
+      { min: 50000, color: '#00558e', label: '50,000+' }
+    ];
+    const EVENT_CLASSES = [
+      { min: 0, color: '#f5f2e8', label: '0 records' },
+      { min: 1, color: '#c8e7e9', label: '1–249' },
+      { min: 250, color: '#b0cfd7', label: '250–749' },
+      { min: 750, color: '#83ccd2', label: '750–1,499' },
+      { min: 1500, color: '#008ea5', label: '1,500–2,999' },
+      { min: 3000, color: '#00558e', label: '3,000+' }
+    ];
+
+    // Each NOAA EVENT_TYPE belongs to exactly one broad hazard family.
+    // The original EVENT_TYPE remains available for the top-hazards chart.
+    const HAZARD_CATEGORIES = [
+      { id: 'all', label: 'All hazard categories' },
+      { id: 'flooding', label: 'Flooding & heavy rain' },
+      { id: 'tropical', label: 'Tropical cyclones & storm surge' },
+      { id: 'wildfire', label: 'Wildfires' },
+      { id: 'tornado', label: 'Tornadoes' },
+      { id: 'severe', label: 'Thunderstorms, hail & wind' },
+      { id: 'winter', label: 'Winter weather & cold' },
+      { id: 'heat', label: 'Heat & drought' },
+      { id: 'other', label: 'Other hazards' }
+    ];
+
+    function hazardCategory(eventType) {
+      const type = String(eventType || '').toLowerCase();
+      if (type.includes('wildfire')) return 'wildfire';
+      if (type === 'tornado') return 'tornado';
+      if (type.includes('hurricane') || type.includes('tropical') ||
+          type.includes('storm surge')) return 'tropical';
+      if (type.includes('flood') || type === 'heavy rain' ||
+          type === 'debris flow') return 'flooding';
+      if (type.includes('winter') || type.includes('snow') ||
+          type.includes('blizzard') || type.includes('ice storm') ||
+          type.includes('cold') || type.includes('sleet') ||
+          type.includes('freeze') || type === 'freezing fog' ||
+          type === 'avalanche') return 'winter';
+      if (type.includes('drought') || type.includes('heat')) return 'heat';
+      if (type.includes('thunderstorm') || type.includes('hail') ||
+          type.includes('wind') || type === 'lightning' ||
+          type === 'marine lightning' || type === 'funnel cloud') return 'severe';
+      return 'other';
+    }
+
+    // Editorial highlights supported by linked NOAA / NCEI resources.
+    // Their names and narratives are NOT inferred from aggregate Storm Events JSON.
+    // Each state is a geographic focus, not an event footprint.
+    const NOTABLE_DISASTERS = [
+      { year: 2015, date: 'May 2015', title: 'Texas and Oklahoma floods', place: 'Texas / Oklahoma',
+        category: 'flooding', fips: ['48', '40'], focus: '48',
+        summary: 'Persistent heavy rainfall caused catastrophic flooding, including along the Blanco River.',
+        url: 'https://repository.library.noaa.gov/view/noaa/28070' },
+      { year: 2015, date: 'October 2015', title: 'South Carolina historic flooding', place: 'South Carolina',
+        category: 'flooding', fips: ['45'], focus: '45',
+        summary: 'Exceptional multi-day rainfall produced widespread flooding across the state.',
+        url: 'https://www.climate.gov/news-features/event-tracker/thousand-year-deluge-south-carolina' },
+      { year: 2016, date: 'August 2016', title: 'Louisiana flood disaster', place: 'Louisiana',
+        category: 'flooding', fips: ['22'], focus: '22',
+        summary: 'Extremely heavy rainfall overwhelmed communities in southern Louisiana, including the Baton Rouge area.',
+        url: 'https://www.climate.gov/news-features/event-tracker/august-2016-extreme-rain-and-floods-along-gulf-coast' },
+      { year: 2016, date: 'October 2016', title: 'Hurricane Matthew', place: 'North Carolina / South Carolina',
+        category: 'tropical', fips: ['37', '45', '12', '13'], focus: '37',
+        summary: 'Matthew brought damaging coastal conditions and severe flooding across the southeastern United States.',
+        url: 'https://www.nhc.noaa.gov/data/tcr/index.php?basin=atl&season=2016' },
+      { year: 2017, date: 'August 2017', title: 'Hurricane Harvey', place: 'Texas / Louisiana',
+        category: 'tropical', fips: ['48', '22'], focus: '48',
+        summary: 'Harvey produced extreme rainfall and catastrophic flooding in southeastern Texas.',
+        url: 'https://www.climate.gov/disasters-2017' },
+      { year: 2017, date: 'September 2017', title: 'Hurricane Irma', place: 'Florida / Southeast',
+        category: 'tropical', fips: ['12', '13'], focus: '12',
+        summary: 'Irma brought widespread wind, surge and flooding impacts to Florida and the Southeast.',
+        url: 'https://www.climate.gov/disasters-2017' },
+      { year: 2018, date: 'November 2018', title: 'Camp Fire', place: 'California',
+        category: 'wildfire', fips: ['06'], focus: '06',
+        summary: 'The destructive wildfire devastated Paradise and surrounding communities in Butte County.',
+        url: 'https://www.climate.gov/news-features/blogs/beyond-data/2018s-billion-dollar-disasters-context' },
+      { year: 2018, date: 'October 2018', title: 'Hurricane Michael', place: 'Florida / Georgia',
+        category: 'tropical', fips: ['12', '13'], focus: '12',
+        summary: 'Michael made an exceptionally intense landfall on the Florida Panhandle.',
+        url: 'https://www.ncei.noaa.gov/news/national-climate-201812' },
+      { year: 2019, date: 'March–July 2019', title: 'Midwest and Mississippi River floods', place: 'Nebraska / Iowa / Midwest',
+        category: 'flooding', fips: ['31', '19', '29'], focus: '31',
+        summary: 'Long-lasting river flooding affected communities, agriculture and infrastructure across central states.',
+        url: 'https://www.climate.gov/news-features/blogs/beyond-data/2010-2019-landmark-decade-us-billion-dollar-weather-and-climate' },
+      { year: 2019, date: 'September 2019', title: 'Tropical Storm Imelda', place: 'Texas',
+        category: 'tropical', fips: ['48'], focus: '48',
+        summary: 'Imelda produced exceptional rainfall and extensive flooding in southeast Texas.',
+        url: 'https://www.climate.gov/news-features/blogs/beyond-data/2010-2019-landmark-decade-us-billion-dollar-weather-and-climate' },
+      { year: 2020, date: 'August 10, 2020', title: 'Midwest derecho', place: 'Iowa / Illinois / Indiana',
+        category: 'severe', fips: ['19', '17', '18'], focus: '19',
+        summary: 'A long-track windstorm damaged structures, utility networks and large areas of cropland.',
+        url: 'https://www.noaa.gov/jetstream/derecho-past' },
+      { year: 2020, date: 'August 2020', title: 'Hurricane Laura', place: 'Louisiana / Texas',
+        category: 'tropical', fips: ['22', '48'], focus: '22',
+        summary: 'Laura struck the northern Gulf Coast with destructive winds and widespread damage.',
+        url: 'https://www.ncei.noaa.gov/news/national-climate-202012' },
+      { year: 2021, date: 'February 2021', title: 'Texas winter storm and cold wave', place: 'Texas / Southern U.S.',
+        category: 'winter', fips: ['48', '40', '22'], focus: '48',
+        summary: 'Extreme cold and winter weather disrupted infrastructure and power systems.',
+        url: 'https://www.ncei.noaa.gov/news/national-climate-202112' },
+      { year: 2021, date: 'August 2021', title: 'Hurricane Ida', place: 'Louisiana / Northeast',
+        category: 'tropical', fips: ['22', '28', '36', '34'], focus: '22',
+        summary: 'Ida struck Louisiana and later produced damaging rainfall and flooding farther northeast.',
+        url: 'https://www.ncei.noaa.gov/news/national-climate-202112' },
+      { year: 2022, date: 'September 2022', title: 'Hurricane Ian', place: 'Florida / Carolinas',
+        category: 'tropical', fips: ['12', '45', '37'], focus: '12',
+        summary: 'Ian caused devastating wind, coastal surge and flooding impacts, particularly in southwest Florida.',
+        url: 'https://www.noaa.gov/news/record-drought-gripped-much-of-us-in-2022' },
+      { year: 2022, date: 'July 2022', title: 'Eastern Kentucky floods', place: 'Kentucky',
+        category: 'flooding', fips: ['21'], focus: '21',
+        summary: 'Training thunderstorms led to catastrophic flash flooding in eastern Kentucky.',
+        url: 'https://www.ncei.noaa.gov/stormevents/eventdetails.jsp?id=1049197' },
+      { year: 2023, date: 'August 2023', title: 'Maui wildfires', place: 'Hawaii',
+        category: 'wildfire', fips: ['15'], focus: '15',
+        summary: 'Fast-moving fires devastated Lahaina and other areas of Maui, causing severe human and property losses.',
+        url: 'https://www.noaa.gov/news/us-struck-with-historic-number-of-billion-dollar-disasters-in-2023' },
+      { year: 2023, date: 'March 31–April 1, 2023', title: 'Central and eastern tornado outbreak', place: 'Arkansas / Midwest',
+        category: 'tornado', fips: ['05', '17', '19'], focus: '05',
+        summary: 'A major multi-state outbreak produced destructive tornadoes and severe thunderstorms.',
+        url: 'https://www.climate.gov/comment/31649' },
+      { year: 2024, date: 'September 2024', title: 'Hurricane Helene', place: 'Florida / North Carolina',
+        category: 'tropical', fips: ['12', '37', '13', '47'], focus: '37',
+        summary: 'Helene brought destructive coastal impacts and catastrophic inland flooding in the Southeast.',
+        url: 'https://www.ncei.noaa.gov/news/national-climate-202413' },
+      { year: 2024, date: 'October 2024', title: 'Hurricane Milton', place: 'Florida',
+        category: 'tropical', fips: ['12'], focus: '12',
+        summary: 'Milton struck Florida, bringing damaging winds, flooding and tornado activity.',
+        url: 'https://www.ncei.noaa.gov/news/national-climate-202413' },
+      { year: 2025, date: 'January 2025', title: 'Los Angeles wildfires', place: 'California',
+        category: 'wildfire', fips: ['06'], focus: '06',
+        summary: 'The Palisades and Eaton fires caused devastating destruction across the Los Angeles area.',
+        url: 'https://www.ncei.noaa.gov/news/national-climate-202513' },
+      { year: 2025, date: 'July 2025', title: 'Texas Hill Country flash floods', place: 'Texas',
+        category: 'flooding', fips: ['48'], focus: '48',
+        summary: 'Extreme rainfall caused catastrophic flash flooding along Hill Country rivers.',
+        url: 'https://www.ncei.noaa.gov/news/national-climate-202507' }
+    ];
+
+    const $ = id => document.getElementById(id);
+    const years = Array.from({length: 11}, (_, i) => 2015 + i);
+    const formatCount = n => Math.round(Number(n) || 0).toLocaleString('en-US');
+    const sumOf = (rows, key) => rows.reduce((a, r) => a + (Number(r[key]) || 0), 0);
+    let year = 2023;
+    let metric = 'damage';
+    let category = 'all';
+    let categoryMetrics = new Map();
+    let selectedFips = null;
+    let hoveredFips = null;
+    let statesGeoJSON = null;
+    let stateRows = [];
+    let hazardRows = [];
+    let map;
+    let lastDataKey = null;
+    let storyMapMode = 'annual'; // Map colors: single year or accumulated 2015–selected year
+    let storyRankMode = 'cumulative';
+    let storyTimer = null;
+    let storyPlaying = false;
+    let storyStarted = false;
+
+    const $status = $('status');
+    function showError(message) {
+      const banner = $('map-error');
+      banner.hidden = false;
+      banner.textContent = message;
+      $status.textContent = message;
+    }
+    const hoverPopup = typeof mapboxgl !== 'undefined'
+      ? new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: 12 })
+      : { remove() {} };
+
+    function money(amount, compact = true) {
+      const n = Number(amount) || 0;
+      if (!compact) return '$' + formatCount(n);
+      if (Math.abs(n) >= 1e9) return '$' + cleanNumber(n / 1e9) + 'B';
+      if (Math.abs(n) >= 1e6) return '$' + cleanNumber(n / 1e6) + 'M';
+      if (Math.abs(n) >= 1e3) return '$' + cleanNumber(n / 1e3) + 'K';
+      return '$' + formatCount(n);
+    }
+
+    function storyMoney(n) {
+      const value = Number(n) || 0;
+      if (Math.abs(value) >= 1e9) return '$' + (value / 1e9).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + 'B';
+      if (Math.abs(value) >= 1e6) return '$' + (value / 1e6).toLocaleString('en-US', {minimumFractionDigits: 1, maximumFractionDigits: 1}) + 'M';
+      return money(value);
+    }
+
+    function cleanNumber(n) {
+      return Number(n.toPrecision(3)).toLocaleString('en-US', { maximumFractionDigits: 3 });
+    }
+
+    function mapField() { return metric === 'damage' ? 'property_damage_usd' : 'event_count'; }
+    function formattedValue(value) { return metric === 'damage' ? money(value) : formatCount(Math.round(value)); }
+    function activeFips() { return selectedFips || hoveredFips; }
+    function stateName(fips) {
+      if (!fips) return 'United States';
+      return statesGeoJSON.features.find(f => f.properties.GEOID === fips)?.properties.NAME || fips;
+    }
+
+    // Curated index is available even before the Mapbox basemap loads.
+    // The fips array denotes representative states, not a complete disaster footprint.
+    const CATALOG_STATE_NAMES = {
+      '05': 'Arkansas', '06': 'California', '12': 'Florida', '13': 'Georgia',
+      '15': 'Hawaii', '17': 'Illinois', '18': 'Indiana', '19': 'Iowa',
+      '21': 'Kentucky', '22': 'Louisiana', '28': 'Mississippi',
+      '29': 'Missouri', '31': 'Nebraska', '34': 'New Jersey',
+      '36': 'New York', '37': 'North Carolina', '40': 'Oklahoma',
+      '45': 'South Carolina', '47': 'Tennessee', '48': 'Texas'
+    };
+    function openCatalog() {
+      stopStory();
+      const dialog = $('catalog-dialog');
+      if (dialog.open) return;
+      renderCatalog();
+      dialog.showModal();
+      $('tab-catalog').setAttribute('aria-expanded', 'true');
+      $('catalog-search').focus();
+    }
+
+    function closeCatalog() {
+      const dialog = $('catalog-dialog');
+      if (dialog.open) dialog.close();
+      $('tab-catalog').setAttribute('aria-expanded', 'false');
+    }
+
+    function jumpToDisaster(event) {
+      // Synchronize the independently browsable catalog with the main map.
+      year = event.year;
+      category = event.category;
+      selectedFips = event.focus;
+      hoveredFips = null;
+      $('year-slider').value = String(year);
+      $('category-select').value = category;
+      $('state-select').value = selectedFips;
+      hoverPopup.remove();
+      closeCatalog();
+      $('sidebar').scrollTop = 0;
+      if (map && statesGeoJSON && map.getSource('states')) {
+        refresh();
+        flyToState(selectedFips);
+      } else {
+        // The catalog remains functional if network requests for Mapbox fail.
+        $status.textContent = 'Selected disaster. Map data is not loaded; check the map error message.';
+      }
+    }
+
+    function renderCatalog() {
+      const wantedYear = $('catalog-year').value;
+      const wantedCategory = $('catalog-category').value;
+      const wantedState = $('catalog-state').value;
+      const query = $('catalog-search').value.trim().toLowerCase();
+      const matching = NOTABLE_DISASTERS.filter(event => {
+        if (wantedYear !== 'all' && String(event.year) !== wantedYear) return false;
+        if (wantedCategory !== 'all' && event.category !== wantedCategory) return false;
+        if (wantedState !== 'all' && !event.fips.includes(wantedState)) return false;
+        const searchText = [event.title, event.date, event.place, event.summary,
+          ...event.fips.map(f => CATALOG_STATE_NAMES[f] || f)].join(' ').toLowerCase();
+        return searchText.includes(query);
+      });
+      $('catalog-count').textContent =
+        `${matching.length} of ${NOTABLE_DISASTERS.length} selected notable disasters`;
+      const list = $('catalog-list');
+      list.replaceChildren();
+      if (!matching.length) {
+        const empty = document.createElement('div');
+        empty.className = 'notable-empty';
+        empty.textContent = 'No catalog entries match these filters. Try another year, category or state. This does not mean no disasters occurred.';
+        list.append(empty);
+        return;
+      }
+      const yearsFound = [...new Set(matching.map(e => e.year))].sort((a, b) => b - a);
+      for (const selectedYear of yearsFound) {
+        const group = document.createElement('section');
+        group.className = 'catalog-year-group';
+        const yearHeading = document.createElement('div');
+        yearHeading.className = 'catalog-year-head';
+        const yearTitle = document.createElement('strong');
+        yearTitle.textContent = selectedYear;
+        const entries = matching.filter(e => e.year === selectedYear);
+        const countLabel = document.createElement('span');
+        countLabel.textContent = `${entries.length} event${entries.length === 1 ? '' : 's'}`;
+        yearHeading.append(yearTitle, countLabel);
+        group.append(yearHeading);
+        const cards = document.createElement('div');
+        cards.className = 'catalog-card-grid';
+        // Retain a chronological order within each year rather than raw data order.
+        const monthIndex = date => {
+          const months = ['January', 'February', 'March', 'April', 'May', 'June',
+            'July', 'August', 'September', 'October', 'November', 'December'];
+          const index = months.findIndex(month => date.toLowerCase().includes(month.toLowerCase()));
+          return index === -1 ? 12 : index;
+        };
+        entries.sort((a, b) => monthIndex(a.date) - monthIndex(b.date));
+        for (const event of entries) {
+          const card = document.createElement('article');
+          card.className = 'catalog-card';
+          const meta = document.createElement('div');
+          const tag = document.createElement('span');
+          tag.className = 'category-tag';
+          tag.textContent = HAZARD_CATEGORIES.find(c => c.id === event.category)?.label || event.category;
+          const date = document.createElement('span');
+          date.className = 'catalog-date';
+          date.textContent = event.date;
+          meta.append(tag, date);
+          const title = document.createElement('div');
+          title.className = 'catalog-card-title';
+          title.textContent = event.title;
+          const stateLabel = document.createElement('span');
+          stateLabel.className = 'catalog-state-label';
+          stateLabel.textContent = event.fips.length > 1 ? 'Representative affected states' : 'Associated state';
+          const states = document.createElement('div');
+          states.className = 'catalog-states';
+          for (const fips of event.fips) {
+            const chip = document.createElement('span');
+            chip.className = 'catalog-state';
+            chip.textContent = CATALOG_STATE_NAMES[fips] || fips;
+            states.append(chip);
+          }
+          const summary = document.createElement('p');
+          summary.textContent = event.summary;
+          const actions = document.createElement('div');
+          actions.className = 'catalog-actions';
+          const focusButton = document.createElement('button');
+          focusButton.type = 'button';
+          focusButton.textContent = 'View on map';
+          focusButton.setAttribute('aria-label', `View ${event.title} on the ${event.year} map`);
+          focusButton.addEventListener('click', () => jumpToDisaster(event));
+          const source = document.createElement('a');
+          source.href = event.url;
+          source.textContent = 'Historical source ↗';
+          source.target = '_blank';
+          source.rel = 'noopener noreferrer';
+          actions.append(focusButton, source);
+          card.append(meta, title, stateLabel, states, summary, actions);
+          cards.append(card);
+        }
+        group.append(cards);
+        list.append(group);
+      }
+    }
+
+    function initializeCatalog() {
+      $('tab-annual').addEventListener('click', () => {
+        $('sidebar').scrollTo({ top: 0, behavior: 'smooth' });
+      });
+      $('tab-catalog').addEventListener('click', openCatalog);
+      $('catalog-close').addEventListener('click', closeCatalog);
+      $('catalog-dialog').addEventListener('close', () => {
+        $('tab-catalog').setAttribute('aria-expanded', 'false');
+      });
+      $('catalog-dialog').addEventListener('cancel', () => {
+        $('tab-catalog').setAttribute('aria-expanded', 'false');
+      });
+      // Native dialog handles Escape and keyboard focus trapping.
+      // Clicking the shaded backdrop also closes the catalog.
+      $('catalog-dialog').addEventListener('click', event => {
+        if (event.target === $('catalog-dialog')) closeCatalog();
+      });
+      $('catalog-clear').addEventListener('click', () => {
+        $('catalog-year').value = 'all';
+        $('catalog-category').value = 'all';
+        $('catalog-state').value = 'all';
+        $('catalog-search').value = '';
+        renderCatalog();
+      });
+      const yearPicker = $('catalog-year');
+      [...new Set(NOTABLE_DISASTERS.map(e => e.year))]
+        .sort((a, b) => b - a).forEach(y => {
+          const opt = document.createElement('option');
+          opt.value = String(y); opt.textContent = y;
+          yearPicker.append(opt);
+        });
+      const categoryPicker = $('catalog-category');
+      HAZARD_CATEGORIES.slice(1).forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c.id; opt.textContent = c.label;
+        categoryPicker.append(opt);
+      });
+      const statePicker = $('catalog-state');
+      [...new Set(NOTABLE_DISASTERS.flatMap(e => e.fips))]
+        .sort((a, b) => (CATALOG_STATE_NAMES[a] || a).localeCompare(CATALOG_STATE_NAMES[b] || b))
+        .forEach(fips => {
+          const opt = document.createElement('option');
+          opt.value = fips; opt.textContent = CATALOG_STATE_NAMES[fips] || fips;
+          statePicker.append(opt);
+        });
+      ['catalog-year', 'catalog-category', 'catalog-state'].forEach(id =>
+        $(id).addEventListener('change', renderCatalog));
+      $('catalog-search').addEventListener('input', renderCatalog);
+      renderCatalog();
+    }
+
+
+    // ---------------------- INDEPENDENT STATE PROFILE ----------------------
+    // The state profile intentionally has its own year, hazard and metric state.
+    // Changes here don't replace the annual overview unless Apply is selected.
+    let profileFips = null;
+    let profileYear = 2023;
+    let profileCategory = 'all';
+    let profileMetric = 'damage';
+
+    function profileMetricField() {
+      return profileMetric === 'damage' ? 'property_damage_usd' : 'event_count';
+    }
+    function profileRows(y) {
+      if (!profileFips) return [];
+      if (profileCategory === 'all') {
+        return stateRows.filter(r => r.GEOID === profileFips && (y === null || r.YEAR === y));
+      }
+      const grouped = new Map();
+      for (const row of hazardRows) {
+        if (row.STATE_FIPS !== profileFips || (y !== null && row.YEAR !== y) ||
+            hazardCategory(row.EVENT_TYPE) !== profileCategory) continue;
+        const v = grouped.get(row.YEAR) || { YEAR:row.YEAR, event_count:0, property_damage_usd:0, events_with_positive_damage:0 };
+        v.event_count += Number(row.event_count) || 0;
+        v.property_damage_usd += Number(row.property_damage_usd) || 0;
+        v.events_with_positive_damage += Number(row.events_with_positive_damage) || 0;
+        grouped.set(row.YEAR, v);
+      }
+      return [...grouped.values()];
+    }
+    function formatYearChange(now, earlier) {
+      const difference = now - earlier;
+      if (profileYear === 2015) return 'First year in the study period';
+      const prefix = difference > 0 ? '+' : difference < 0 ? '−' : '';
+      const amount = `${prefix}${money(Math.abs(difference))}`;
+      if (earlier === 0) {
+        return now === 0 ? `No change versus ${profileYear - 1}`
+          : `${amount} versus ${profileYear - 1} (prior year: $0)`;
+      }
+      const pct = difference / earlier * 100;
+      const formattedPct = (pct > 0 ? '+' : '') + pct.toLocaleString('en-US', {maximumFractionDigits:1});
+      return `${amount} (${formattedPct}%) versus ${profileYear - 1}`;
+    }
+
+    function renderProfileTrend() {
+      const key = profileMetricField();
+      const allRows = profileRows(null);
+      const series = years.map(y => ({
+        year: y,
+        value: sumOf(allRows.filter(r => r.YEAR === y), key)
+      }));
+      $('profile-trend-heading').textContent = profileMetric === 'damage'
+        ? 'Reported property loss · 2015–2025'
+        : 'NOAA event records · 2015–2025';
+      const ns = 'http://www.w3.org/2000/svg';
+      const make = (tag, attr={}, label=null) => {
+        const el = document.createElementNS(ns, tag);
+        for (const [k,v] of Object.entries(attr)) el.setAttribute(k, String(v));
+        if (label !== null) el.textContent = label;
+        return el;
+      };
+      const W=620, H=247, left=73, right=20, top=18, bottom=35;
+      const w=W-left-right, h=H-top-bottom;
+      const max = Math.max(1,...series.map(r=>r.value));
+      const cap = max*1.08;
+      const x = y => left+(y-2015)/10*w;
+      const y = n => top+h-(n/cap)*h;
+      const svg=make('svg',{ viewBox:`0 0 ${W} ${H}`, role:'img',
+        'aria-label':`${stateName(profileFips)} annual ${profileMetric==='damage'?'property losses':'event records'} from 2015 to 2025`});
+      svg.append(make('title',{},'State year-by-year trend; select a point to change the year'));
+      for (let i=0;i<=4;i++) {
+        const v=cap*i/4, py=y(v);
+        svg.append(make('line',{x1:left,y1:py,x2:left+w,y2:py,
+          stroke:'#d5dfd9','stroke-width':1,'stroke-dasharray':'3 4'}));
+        svg.append(make('text',{x:left-8,y:py+4,'text-anchor':'end',
+          fill:'#526c72','font-size':12}, profileMetric==='damage'?money(v):compactCount(v)));
+      }
+      for(const yr of [2015,2017,2019,2021,2023,2025]) {
+        svg.append(make('text',{x:x(yr),y:H-9,'text-anchor':'middle',
+          fill:'#526c72','font-size':12},String(yr)));
+      }
+      svg.append(make('polyline', {points:series.map(r=>`${x(r.year)},${y(r.value)}`).join(' '),
+        fill:'none',stroke:'#c66b4e','stroke-width':3,'stroke-linejoin':'round'}));
+      for (const r of series) {
+        const active = r.year === profileYear;
+        if (active) svg.append(make('line',{x1:x(r.year),x2:x(r.year),y1:top,
+          y2:top+h,stroke:'#b3c9c3','stroke-dasharray':'4 4'}));
+        const dot=make('circle',{cx:x(r.year),cy:y(r.value),r:active?7:4,
+          fill:active?'#2c555f':'#ca503d',stroke:'#fffefa','stroke-width':2,
+          role:'button',tabindex:0,
+          'aria-label':`${r.year}: ${profileMetric==='damage'?money(r.value):formatCount(r.value)}. Select year.`});
+        dot.style.cursor='pointer';
+        dot.append(make('title',{},`${r.year}: ${profileMetric==='damage'?money(r.value):formatCount(r.value)}`));
+        const select=()=>{profileYear=r.year;$('profile-year').value=r.year;renderStateProfile();};
+        dot.addEventListener('click',select);
+        dot.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select();}});
+        svg.append(dot);
+      }
+      $('profile-trend').replaceChildren(svg);
+    }
+
+    function renderProfileHazards() {
+      $('profile-hazards-heading').textContent = profileMetric==='damage'
+        ? 'Highest-loss hazard types' : 'Most frequently recorded hazards';
+      $('profile-hazard-year').textContent = profileYear;
+      const typeRows=hazardRows.filter(r=>r.STATE_FIPS===profileFips &&
+        r.YEAR===profileYear && (profileCategory==='all'||hazardCategory(r.EVENT_TYPE)===profileCategory));
+      const key=profileMetricField();
+      const ranked=typeRows.map(r=>({name:r.EVENT_TYPE,value:Number(r[key])||0}))
+        .filter(r=>r.value>0).sort((a,b)=>b.value-a.value).slice(0,8);
+      const list=$('profile-hazards');list.replaceChildren();
+      if(!ranked.length){const msg=document.createElement('div');msg.className='state-empty';
+        msg.textContent='No positive values for this year and hazard filter. This does not mean no events occurred.';list.append(msg);return;}
+      const max=ranked[0].value;
+      ranked.forEach(r=>{
+        const outer=document.createElement('div');outer.className='state-hazard-row';
+        const head=document.createElement('div');head.className='state-hazard-top';
+        const label=document.createElement('span');label.textContent=r.name;
+        const value=document.createElement('strong');value.textContent=profileMetric==='damage'?money(r.value):formatCount(r.value);
+        head.append(label,value);
+        const track=document.createElement('div');track.className='state-hazard-track';
+        const fill=document.createElement('div');fill.className='state-hazard-fill';fill.style.width=`${100*r.value/max}%`;
+        track.append(fill);outer.append(head,track);list.append(outer);
+      });
+    }
+
+    function renderProfileDisasters() {
+      const filterYear=$('profile-disaster-year').value;
+      const filterCategory=$('profile-disaster-category').value;
+      const search=$('profile-disaster-search').value.trim().toLowerCase();
+      const allEvents=NOTABLE_DISASTERS.filter(e=>e.fips.includes(profileFips));
+      const matches=allEvents.filter(e=>(filterYear==='all'||String(e.year)===filterYear)&&
+        (filterCategory==='all'||e.category===filterCategory)&&
+        [e.title,e.date,e.place,e.summary].join(' ').toLowerCase().includes(search))
+        .sort((a,b)=>b.year-a.year);
+      $('profile-disaster-count').textContent=`${matches.length} of ${allEvents.length} catalog entries for this state`;
+      const list=$('profile-disaster-list');list.replaceChildren();
+      if(!matches.length){const empty=document.createElement('div');empty.className='state-empty';
+        empty.textContent=allEvents.length
+          ? 'No curated entries match. Clear the filters to see all listed disasters for this state.'
+          : 'No named disasters for this state are in the curated catalog yet. NOAA storm-event records are still represented in the metrics and hazard charts.';
+        list.append(empty);return;}
+      for(const e of matches){
+        const card=document.createElement('article');card.className='state-event';
+        const meta=document.createElement('div');meta.className='state-event-date';
+        meta.textContent=`${e.date} · ${HAZARD_CATEGORIES.find(c=>c.id===e.category)?.label || e.category}`;
+        const title=document.createElement('h4');title.textContent=e.title;
+        const place=document.createElement('p');place.textContent=`Associated areas: ${e.place}`;
+        const summary=document.createElement('p');summary.textContent=e.summary;
+        const actions=document.createElement('div');actions.className='state-event-actions';
+        const view=document.createElement('button');view.type='button';view.textContent='Explore this year';
+        view.addEventListener('click',()=>{
+          profileYear=e.year;profileCategory=e.category;
+          $('profile-year').value=e.year;$('profile-hazard').value=e.category;
+          renderStateProfile();
+          $('state-analysis-top-anchor').scrollIntoView({block:'start',behavior:'smooth'});
+        });
+        const source=document.createElement('a');source.href=e.url;source.target='_blank';
+        source.rel='noopener noreferrer';source.textContent='Official source ↗';
+        actions.append(view,source);card.append(meta,title,place,summary,actions);list.append(card);
+      }
+    }
+
+    function renderStateProfile() {
+      if (!profileFips || !stateRows.length) return;
+      $('profile-year-label').textContent=profileYear;
+      $('profile-kpi-year').textContent=profileYear;
+      const now=profileRows(profileYear), prev=profileRows(profileYear-1);
+      const damage=sumOf(now,'property_damage_usd');
+      $('profile-damage').textContent=money(damage);
+      $('profile-events').textContent=formatCount(sumOf(now,'event_count'));
+      $('profile-total').textContent=money(sumOf(profileRows(null),'property_damage_usd'));
+      $('profile-damage-change').textContent=formatYearChange(damage,sumOf(prev,'property_damage_usd'));
+      // Missing estimates must never be misinterpreted as no damage.
+      const positive=sumOf(now,'events_with_positive_damage');
+      $('profile-positive').textContent=profileCategory==='all'
+        ? `Records with positive property loss: ${formatCount(positive)}`
+        : 'Selected hazard family only';
+      renderProfileTrend();renderProfileHazards();
+      // Disaster archive has independent filters and is always all years by default.
+    }
+
+    function openStateProfile(fips) {
+      stopStory();
+      if (!fips || !statesGeoJSON || !stateRows.length) return;
+      profileFips=fips;profileYear=year;profileCategory='all';profileMetric='damage';
+      $('profile-title').textContent=stateName(fips);
+      $('profile-fips').textContent=`STATE FIPS ${fips}`;
+      $('profile-year').value=profileYear;
+      $('profile-hazard').value='all';
+      $('profile-disaster-year').value='all';
+      $('profile-disaster-category').value='all';
+      $('profile-disaster-search').value='';
+      document.querySelectorAll('[data-profile-metric]').forEach(button=>{
+        button.setAttribute('aria-pressed',String(button.dataset.profileMetric==='damage'));
+      });
+      renderStateProfile();renderProfileDisasters();
+      const dialog=$('state-dialog');
+      if(!dialog.open)dialog.showModal();
+    }
+    function closeStateProfile() { if($('state-dialog').open)$('state-dialog').close(); }
+    function applyProfileToMap() {
+      if(!profileFips)return;
+      year=profileYear;category=profileCategory;metric=profileMetric;
+      selectedFips=profileFips;hoveredFips=null;
+      $('year-slider').value=year;$('category-select').value=category;
+      $('state-select').value=selectedFips;
+      document.querySelectorAll('[data-metric]').forEach(b=>
+        b.setAttribute('aria-pressed',String(b.dataset.metric===metric)));
+      hoverPopup.remove();closeStateProfile();
+      refresh();flyToState(selectedFips);
+      $('sidebar').scrollTop=0;
+    }
+    function initializeStateProfile() {
+      const hazard=$('profile-hazard');
+      HAZARD_CATEGORIES.slice(1).forEach(c=>{
+        const o=document.createElement('option');o.value=c.id;o.textContent=c.label;hazard.append(o);
+      });
+      const yr=$('profile-disaster-year');
+      [...years].reverse().forEach(y=>{const o=document.createElement('option');o.value=y;o.textContent=y;yr.append(o);});
+      const cat=$('profile-disaster-category');
+      HAZARD_CATEGORIES.slice(1).forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.label;cat.append(o);});
+      $('profile-year').addEventListener('input',e=>{profileYear=Number(e.target.value);renderStateProfile();});
+      hazard.addEventListener('change',e=>{profileCategory=e.target.value;renderStateProfile();});
+      document.querySelectorAll('[data-profile-metric]').forEach(b=>b.addEventListener('click',()=>{
+        profileMetric=b.dataset.profileMetric;
+        document.querySelectorAll('[data-profile-metric]').forEach(x=>
+          x.setAttribute('aria-pressed',String(x===b)));
+        renderStateProfile();
+      }));
+      [yr,cat].forEach(el=>el.addEventListener('change',renderProfileDisasters));
+      $('profile-disaster-search').addEventListener('input',renderProfileDisasters);
+      $('profile-sync-map').addEventListener('click',applyProfileToMap);
+      $('profile-close').addEventListener('click',closeStateProfile);
+      $('state-dialog').addEventListener('click',e=>{if(e.target===$('state-dialog'))closeStateProfile();});
+    }
+
+    function stepExpression(field, classes) {
+      const expression = ['step', ['to-number', ['get', field], 0], classes[0].color];
+      classes.slice(1).forEach(item => expression.push(item.min, item.color));
+      return expression;
+    }
+
+    function renderLegend() {
+      const classes = storyClasses();
+      const legend = $('legend');
+      legend.replaceChildren();
+      const title = document.createElement('strong');
+      title.textContent = `${metric === 'damage' ? 'Property damage' : 'Event records'} · ${storyMapMode === 'cumulative' ? '2015–' + year + ' accumulated' : year}`;
+      legend.append(title);
+      classes.forEach(item => {
+        const row = document.createElement('div');
+        row.className = 'legend-entry';
+        const swatch = document.createElement('span');
+        swatch.className = 'swatch';
+        swatch.style.backgroundColor = item.color;
+        const label = document.createElement('span');
+        label.textContent = item.label;
+        row.append(swatch, label);
+        legend.append(row);
+      });
+    }
+
+    function buildCategoryMetrics() {
+      // Build all state-year counts once so changing the year is fast.
+      categoryMetrics = new Map(HAZARD_CATEGORIES.map(c => [c.id, new Map()]));
+      for (const row of hazardRows) {
+        const family = hazardCategory(row.EVENT_TYPE);
+        const key = `${row.YEAR}:${row.STATE_FIPS}`;
+        const group = categoryMetrics.get(family);
+        if (!group.has(key)) {
+          group.set(key, {
+            YEAR: row.YEAR, GEOID: row.STATE_FIPS,
+            event_count: 0, property_damage_usd: 0
+          });
+        }
+        const item = group.get(key);
+        item.event_count += Number(row.event_count);
+        item.property_damage_usd += Number(row.property_damage_usd);
+      }
+    }
+
+    function selectedDataRows() {
+      return category === 'all'
+        ? stateRows
+        : [...(categoryMetrics.get(category)?.values() || [])];
+    }
+
+    function yearRows() {
+      return selectedDataRows().filter(r => r.YEAR === year);
+    }
+
+    function cumulativeRows() {
+      const combined = new Map();
+      for (const row of selectedDataRows()) {
+        if (row.YEAR > year) continue;
+        const id = row.GEOID;
+        if (!combined.has(id)) combined.set(id, {GEOID: id, event_count: 0, property_damage_usd: 0});
+        const target = combined.get(id);
+        target.event_count += Number(row.event_count) || 0;
+        target.property_damage_usd += Number(row.property_damage_usd) || 0;
+      }
+      return [...combined.values()];
+    }
+
+    function mapMetricRows() {
+      return storyMapMode === 'cumulative' ? cumulativeRows() : yearRows();
+    }
+
+    function storyClasses() {
+      if (metric === 'damage') return storyMapMode === 'cumulative' ? CUMULATIVE_DAMAGE_CLASSES : DAMAGE_CLASSES;
+      return storyMapMode === 'cumulative' ? CUMULATIVE_EVENT_CLASSES : EVENT_CLASSES;
+    }
+
+    function mapFeatureData() {
+      const valuesByFips = new Map(mapMetricRows().map(r => [r.GEOID, r]));
+      return {
+        type: 'FeatureCollection',
+        features: statesGeoJSON.features.map(f => {
+          const row = valuesByFips.get(f.properties.GEOID);
+          return {
+            type: 'Feature',
+            geometry: f.geometry,
+            properties: {
+              ...f.properties,
+              event_count: row ? Number(row.event_count) : 0,
+              property_damage_usd: row ? Number(row.property_damage_usd) : 0
+            }
+          };
+        })
+      };
+    }
+
+    function updateMap() {
+      // Rebuild polygon values only when the year or hazard category changes.
+      // Hovering a state should update highlights, not repeatedly reload GeoJSON.
+      const dataKey = `${year}:${category}:${storyMapMode}`;
+      if (dataKey !== lastDataKey) {
+        map.getSource('states').setData(mapFeatureData());
+        lastDataKey = dataKey;
+      }
+      map.setPaintProperty('state-fill', 'fill-color', stepExpression(
+        mapField(), storyClasses()
+      ));
+      const focus = activeFips();
+      map.setFilter('state-focus', ['==', ['get', 'GEOID'], focus || '']);
+      map.setPaintProperty('state-fill', 'fill-opacity', focus ? [
+        'case', ['==', ['get', 'GEOID'], focus], 0.9, 0.35
+      ] : 0.9);
+      renderLegend();
+    }
+
+    // SVG chart with native browser APIs. No D3/CDN dependency is required.
+    function renderTrend(fips) {
+      const key = mapField();
+      const rows = selectedDataRows();
+      const series = years.map(y => ({
+        year: y,
+        value: sumOf(rows.filter(r => r.YEAR === y && (!fips || r.GEOID === fips)), key)
+      }));
+      $('trend-heading').textContent = `${metric === 'damage' ? 'Property damage' : 'Event records'} · 2015–2025`;
+      $('trend-note').textContent = `${stateName(fips)} · ${HAZARD_CATEGORIES.find(c => c.id === category).label}: yearly ${metric === 'damage' ? 'reported property losses (nominal USD)' : 'NOAA event record counts'}.`;
+
+      const NS = 'http://www.w3.org/2000/svg';
+      const el = (tag, attributes = {}, text = null) => {
+        const node = document.createElementNS(NS, tag);
+        Object.entries(attributes).forEach(([k, v]) => node.setAttribute(k, String(v)));
+        if (text !== null) node.textContent = text;
+        return node;
+      };
+      const outerW = 340, outerH = 194;
+      const m = { top: 12, right: 13, bottom: 30, left: 57 };
+      const w = outerW - m.left - m.right;
+      const h = outerH - m.top - m.bottom;
+      const maxVal = Math.max(1, ...series.map(d => d.value));
+      const upper = maxVal * 1.1;
+      const x = yr => m.left + (yr - 2015) / 10 * w;
+      const y = v => m.top + h - v / upper * h;
+      const svg = el('svg', {
+        viewBox: `0 0 ${outerW} ${outerH}`,
+        role: 'img',
+        'aria-label': `${stateName(fips)} 2015 to 2025 historical ${metric === 'damage' ? 'property damage' : 'event count'}`
+      });
+      svg.appendChild(el('title', {}, `Historical trend for ${stateName(fips)} (${category})`));
+
+      // Horizontal grid and readable axis labels
+      for (let i = 0; i <= 4; i++) {
+        const v = upper * i / 4;
+        const py = y(v);
+        svg.appendChild(el('line', {
+          x1: m.left, y1: py, x2: m.left + w, y2: py,
+          stroke: '#68858b', 'stroke-width': .7, 'stroke-dasharray': '3 4'
+        }));
+        svg.appendChild(el('text', {
+          x: m.left - 7, y: py + 3, 'text-anchor': 'end',
+          fill: '#e2eae5', 'font-size': 10
+        }, metric === 'damage' ? money(v) : compactCount(v)));
+      }
+      for (const yr of [2015, 2017, 2019, 2021, 2023, 2025]) {
+        svg.appendChild(el('text', {
+          x: x(yr), y: m.top + h + 19, 'text-anchor': 'middle',
+          fill: '#e2eae5', 'font-size': 10
+        }, String(yr)));
+      }
+      const points = series.map(d => `${x(d.year)},${y(d.value)}`).join(' ');
+      svg.appendChild(el('polyline', {
+        points, fill: 'none', stroke: '#fac55f', 'stroke-width': 2.5,
+        'stroke-linejoin': 'round', 'stroke-linecap': 'round'
+      }));
+      for (const d of series) {
+        const selected = d.year === year;
+        const dot = el('circle', {
+          cx: x(d.year), cy: y(d.value), r: selected ? 5 : 3,
+          fill: selected ? '#f09082' : '#fac55f', stroke: '#2c424a',
+          'stroke-width': selected ? 1.5 : 0,
+          tabindex: 0, role: 'button', 'aria-label': `${d.year}: ${metric === 'damage' ? money(d.value) : formatCount(d.value)}. Select year.`
+        });
+        dot.style.cursor = 'pointer';
+        dot.appendChild(el('title', {}, `${d.year}: ${metric === 'damage' ? money(d.value) : formatCount(d.value)}`));
+        const selectYear = () => {
+          year = d.year;
+          $('year-slider').value = String(year);
+          refresh();
+        };
+        dot.addEventListener('click', selectYear);
+        dot.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectYear(); } });
+        svg.appendChild(dot);
+      }
+      $('trend-chart').replaceChildren(svg);
+    }
+
+    function compactCount(n) {
+      if (n >= 1e6) return cleanNumber(n / 1e6) + 'M';
+      if (n >= 1000) return cleanNumber(n / 1000) + 'K';
+      return formatCount(n);
+    }
+
+    function renderHazards(fips) {
+      $('hazard-heading').textContent = `Top hazards · ${year}`;
+      const grouped = new Map();
+      for (const row of hazardRows) {
+        if (row.YEAR !== year || (category !== 'all' && hazardCategory(row.EVENT_TYPE) !== category) ||
+            (fips && row.STATE_FIPS !== fips)) continue;
+        grouped.set(row.EVENT_TYPE, (grouped.get(row.EVENT_TYPE) || 0) + (Number(row[mapField()]) || 0));
+      }
+      const results = [...grouped].map(([name, value]) => ({ name, value }))
+        .filter(r => r.value > 0).sort((a, b) => b.value - a.value).slice(0, 5);
+      const container = $('hazard-chart');
+      container.replaceChildren();
+      if (!results.length) {
+        container.textContent = 'No positive values for this selection.';
+        return;
+      }
+      const max = results[0].value || 1;
+      results.forEach(row => {
+        const item = document.createElement('div');
+        const top = document.createElement('div');
+        top.className = 'hazard-top';
+        const name = document.createElement('span');
+        name.textContent = row.name;
+        const value = document.createElement('span');
+        value.className = 'hazard-value';
+        value.textContent = formattedValue(row.value);
+        top.append(name, value);
+        const track = document.createElement('div');
+        track.className = 'bar-track';
+        const fill = document.createElement('div');
+        fill.className = 'bar-fill';
+        fill.style.width = `${100 * row.value / max}%`;
+        track.append(fill);
+        item.append(top, track);
+        container.append(item);
+      });
+    }
+
+    function renderNotable() {
+      const list = $('notable-list');
+      list.replaceChildren();
+      const focus = activeFips();
+      const events = NOTABLE_DISASTERS.filter(event =>
+        event.year === year &&
+        (category === 'all' || event.category === category) &&
+        (!focus || event.fips.includes(focus))
+      );
+      $('notable-heading').textContent = `Notable disasters · ${year}`;
+      $('notable-caption').textContent =
+        `${events.length} curated example${events.length === 1 ? '' : 's'}` +
+        `${focus ? ' in ' + stateName(focus) : ''}` +
+        `${category !== 'all' ? ' · ' + HAZARD_CATEGORIES.find(c => c.id === category).label : ''}`;
+
+      if (!events.length) {
+        const empty = document.createElement('p');
+        empty.className = 'notable-empty';
+        empty.textContent = 'No curated disaster card matches this combination. Clear the state or hazard category to see other highlights. This does not mean no disasters occurred.';
+        list.append(empty);
+        return;
+      }
+
+      for (const event of events) {
+        const card = document.createElement('article');
+        card.className = 'notable-card';
+        const meta = document.createElement('div');
+        meta.className = 'notable-meta';
+        const tag = document.createElement('span');
+        tag.className = 'category-tag';
+        tag.textContent = HAZARD_CATEGORIES.find(c => c.id === event.category).label;
+        const date = document.createElement('span');
+        date.textContent = `${event.date} · ${event.place}`;
+        meta.append(tag, date);
+        const heading = document.createElement('div');
+        heading.className = 'notable-title';
+        heading.textContent = event.title;
+        const summary = document.createElement('p');
+        summary.className = 'notable-summary';
+        summary.textContent = event.summary;
+        const actions = document.createElement('div');
+        actions.className = 'notable-actions';
+        const focusButton = document.createElement('button');
+        focusButton.type = 'button';
+        focusButton.textContent = 'Focus on map';
+        focusButton.addEventListener('click', () => {
+          year = event.year;
+          category = event.category;
+          selectedFips = event.focus;
+          hoveredFips = null;
+          $('year-slider').value = String(year);
+          $('category-select').value = category;
+          $('state-select').value = selectedFips;
+          hoverPopup.remove();
+          refresh();
+          flyToState(selectedFips);
+        });
+        const sourceLink = document.createElement('a');
+        sourceLink.href = event.url;
+        sourceLink.textContent = 'NOAA source ↗';
+        sourceLink.target = '_blank';
+        sourceLink.rel = 'noopener noreferrer';
+        actions.append(focusButton, sourceLink);
+        card.append(meta, heading, summary, actions);
+        list.append(card);
+      }
+    }
+
+
+    // National playback and live ranking are calculated entirely from the
+    // state_year_metrics.json summaries; no invented disaster dollar amounts.
+    function stopStory() {
+      if (storyTimer !== null) clearInterval(storyTimer);
+      storyTimer = null;
+      storyPlaying = false;
+      $('story-play').textContent = '▶ Play timeline';
+      $('story-play').setAttribute('aria-pressed', 'false');
+    }
+
+    function setStoryYear(value) {
+      year = Math.max(2015, Math.min(2025, Number(value)));
+      storyStarted = true;
+      $('year-slider').value = String(year);
+      $('story-slider').value = String(year);
+      hoverPopup.remove();
+      refresh();
+    }
+
+    function renderResearchAnswer() {
+      if (!stateRows.length) return;
+      const y2015 = stateRows.filter(r => r.YEAR === 2015);
+      const y2025 = stateRows.filter(r => r.YEAR === 2025);
+      const c15 = sumOf(y2015, 'event_count');
+      const c25 = sumOf(y2025, 'event_count');
+      const change = c15 ? (c25 / c15 - 1) * 100 : 0;
+      const byYear = years.map(y => ({year: y, damage: sumOf(stateRows.filter(r => r.YEAR === y), 'property_damage_usd')}));
+      const peak = byYear.slice().sort((a,b) => b.damage - a.damage)[0];
+      const total = sumOf(stateRows,'property_damage_usd');
+      $('research-answer').textContent = `NOAA event records were ${change >= 0 ? 'up' : 'down'} ${Math.abs(change).toFixed(1)}% from 2015 to 2025. Reported property losses totaled ${storyMoney(total)} but fluctuated sharply: ${peak.year} was the highest-loss year (${storyMoney(peak.damage)}). These changes in reports do not necessarily measure changes in hazard incidence.`;
+    }
+
+    function renderStory() {
+      if (!stateRows.length) return;
+      const rows = selectedDataRows(); // filters reflect the active hazard family
+      const cumulative = rows.filter(r => r.YEAR <= year);
+      const singleYear = rows.filter(r => r.YEAR === year);
+      const totalDamage = sumOf(cumulative, 'property_damage_usd');
+      const annualDamage = sumOf(singleYear, 'property_damage_usd');
+      $('story-year-label').textContent = year;
+      $('story-year-output').textContent = year;
+      $('story-slider').value = String(year);
+      $('story-cumulative').textContent = storyMoney(totalDamage);
+      $('story-annual').textContent = storyMoney(annualDamage);
+      const fullTotal = sumOf(rows, 'property_damage_usd');
+      const share = fullTotal > 0 ? Math.min(100, 100 * totalDamage / fullTotal) : 0;
+      $('story-share').textContent = `${share.toFixed(1)}%`;
+      $('story-progress').style.width = `${share}%`;
+      $('story-rank-period').textContent = storyRankMode === 'cumulative' ? `2015–${year}` : String(year);
+
+      const ranked = new Map();
+      const rankRows = storyRankMode === 'cumulative' ? cumulative : singleYear;
+      for (const row of rankRows) {
+        ranked.set(row.GEOID, (ranked.get(row.GEOID) || 0) + (Number(row.property_damage_usd) || 0));
+      }
+      const top = [...ranked.entries()].map(([fips, amount]) => ({fips,amount}))
+        .filter(r => r.amount > 0).sort((a,b) => b.amount - a.amount).slice(0,5);
+      const container = $('story-ranking');
+      container.replaceChildren();
+      const max = top[0]?.amount || 1;
+      if (!top.length) {
+        container.textContent = 'No reported positive property damage for the selected period and category.';
+      }
+      for (let i=0; i<top.length; i++) {
+        const row = top[i];
+        const item=document.createElement('div');
+        const head=document.createElement('div');head.className='story-rank-head';
+        const name=document.createElement('button');name.type='button';name.className='story-rank-state';
+        name.textContent=`${i+1}. ${stateName(row.fips)}`;
+        name.title='Open state profile';
+        name.addEventListener('click',()=>{
+          stopStory();
+          selectedFips=row.fips;hoveredFips=null;
+          $('state-select').value=row.fips;
+          refresh();
+          openStateProfile(row.fips);
+        });
+        const number=document.createElement('span');number.className='story-rank-number';
+        number.textContent=storyMoney(row.amount);
+        head.append(name,number);
+        const track=document.createElement('div');track.className='story-rank-track';
+        const fill=document.createElement('div');fill.className='story-rank-fill';
+        track.append(fill);item.append(head,track);container.append(item);
+        requestAnimationFrame(()=>{fill.style.width=`${100*row.amount/max}%`;});
+      }
+      const peak = years.filter(y => y <= year).map(y => ({
+        y, damage: sumOf(rows.filter(r=>r.YEAR===y),'property_damage_usd')
+      })).sort((a,b)=>b.damage-a.damage)[0];
+      const leader = top[0];
+      const family = HAZARD_CATEGORIES.find(c=>c.id===category)?.label || 'All hazards';
+      const leaderText = leader ? `${stateName(leader.fips)} leads the ${storyRankMode === 'cumulative' ? 'cumulative' : 'annual'} ranking (${storyMoney(leader.amount)}).` : '';
+      $('story-insight').textContent = `${family} · Through ${year}, ${storyMoney(totalDamage)} in reported losses have accumulated. ${peak.y} had the largest annual total so far (${storyMoney(peak.damage)}). ${leaderText}`;
+    }
+
+    function playStory() {
+      if (storyPlaying) { stopStory(); return; }
+      if (!stateRows.length) return;
+      if (!storyStarted || year >= 2025) {
+        year = 2015;
+        $('year-slider').value = String(year);
+        storyStarted = true;
+      }
+      // Make the national animation interpretable, with accumulated map color.
+      selectedFips = null; hoveredFips = null;
+      $('state-select').value = '';
+      metric = 'damage';
+      document.querySelectorAll('[data-metric]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.metric==='damage')));
+      storyMapMode = 'cumulative';
+      document.querySelectorAll('[data-story-map]').forEach(b => b.setAttribute('aria-pressed',String(b.dataset.storyMap===storyMapMode)));
+      if ($('story-panel').hidden) toggleStory(true);
+      hoverPopup.remove();
+      flyToState(null);
+      refresh();
+      storyPlaying = true;
+      $('story-play').textContent = 'Ⅱ Pause';
+      $('story-play').setAttribute('aria-pressed', 'true');
+      storyTimer = setInterval(() => {
+        if (year >= 2025) {stopStory();return;}
+        setStoryYear(year + 1);
+        if (year >= 2025) stopStory();
+      },Number($('story-speed').value));
+    }
+
+    function toggleStory(show) {
+      const visible = show === undefined ? $('story-panel').hidden : show;
+      $('story-panel').hidden = !visible;
+      $('story-toggle').textContent = visible ? 'Hide national timeline' : 'Show national timeline ▶';
+      $('story-toggle').setAttribute('aria-expanded',String(visible));
+      if (!visible) stopStory();
+    }
+
+    function initializeStory() {
+      $('story-toggle').addEventListener('click',()=>toggleStory());
+      $('story-play').addEventListener('click',playStory);
+      $('finding-play').addEventListener('click',()=>{
+        stopStory();storyStarted=false;year=2015;$('year-slider').value='2015';
+        playStory();
+      });
+      $('story-restart').addEventListener('click',()=>{
+        stopStory();storyStarted=false;setStoryYear(2015);storyStarted=false;
+      });
+      $('story-slider').addEventListener('input',e=>{
+        stopStory();setStoryYear(e.target.value);
+      });
+      $('story-speed').addEventListener('change',()=>{
+        if (storyPlaying) {stopStory();playStory();}
+      });
+      document.querySelectorAll('[data-story-map]').forEach(b=>b.addEventListener('click',()=>{
+        storyMapMode=b.dataset.storyMap;
+        document.querySelectorAll('[data-story-map]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+        refresh();
+      }));
+      document.querySelectorAll('[data-story-rank]').forEach(b=>b.addEventListener('click',()=>{
+        storyRankMode=b.dataset.storyRank;
+        document.querySelectorAll('[data-story-rank]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+        renderStory();
+      }));
+    }
+
+    function updateDashboard() {
+      const fips = activeFips();
+      $('selection-name').textContent = stateName(fips);
+      $('selection-mode').textContent = selectedFips ? 'Pinned state' : hoveredFips ? 'Hover preview' : 'All states';
+      $('kpi-year').textContent = year;
+      const rows = yearRows().filter(r => !fips || r.GEOID === fips);
+      $('kpi-events').textContent = formatCount(sumOf(rows, 'event_count'));
+      $('kpi-damage').textContent = money(sumOf(rows, 'property_damage_usd'));
+      renderTrend(fips);
+      renderHazards(fips);
+      renderNotable();
+      renderStory();
+      updateMap();
+    }
+
+    function refresh() {
+      $('year-label').textContent = year;
+      updateDashboard();
+    }
+
+    function flyToState(fips) {
+      if (!fips) {
+        map.fitBounds([[-125, 24], [-66, 50]], { padding: 35, duration: 650 });
+        return;
+      }
+      if (fips === '02') { map.flyTo({ center: [-151.5, 64], zoom: 3.3 }); return; }
+      if (fips === '15') { map.flyTo({ center: [-157, 20.7], zoom: 5.6 }); return; }
+      const feature = statesGeoJSON.features.find(f => f.properties.GEOID === fips);
+      if (!feature) return;
+      const bounds = new mapboxgl.LngLatBounds();
+      function includeCoords(coordinates) {
+        if (typeof coordinates[0] === 'number') { bounds.extend(coordinates); return; }
+        coordinates.forEach(includeCoords);
+      }
+      includeCoords(feature.geometry.coordinates);
+      map.fitBounds(bounds, { padding: 70, duration: 650, maxZoom: 5.8 });
+    }
+
+    function showHoverPopup(feature, lngLat) {
+      const r = mapMetricRows().find(row => row.GEOID === feature.properties.GEOID);
+      const popup = document.createElement('div');
+      const heading = document.createElement('div');
+      heading.className = 'popup-heading';
+      heading.textContent = feature.properties.NAME;
+      const line1 = document.createElement('div');
+      line1.textContent = `${storyMapMode === 'cumulative' ? '2015–' + year : year} event records: ${formatCount(r?.event_count || 0)}`;
+      const line2 = document.createElement('div');
+      line2.textContent = `Reported property damage: ${money(r?.property_damage_usd || 0)}`;
+      popup.append(heading, line1, line2);
+      hoverPopup.setLngLat(lngLat).setDOMContent(popup).addTo(map);
+    }
+
+    async function initialize() {
+      if (!MAPBOX_TOKEN.startsWith('pk.')) {
+        showError('Mapbox access token missing. Replace MAPBOX_TOKEN with your public pk. token.');
+        return;
+      }
+      mapboxgl.accessToken = MAPBOX_TOKEN;
+
+      map = new mapboxgl.Map({
+        container: 'map',
+        style: 'mapbox://styles/mapbox/light-v11',
+        center: [-98, 39], zoom: 3.2,
+        projection: 'mercator'
+      });
+      map.addControl(new mapboxgl.NavigationControl(), 'top-right');
+      map.addControl(new mapboxgl.FullscreenControl(), 'top-right');
+      // Scale responds to map zoom; top-left CSS offset keeps it clear of the timeline.
+      map.addControl(new mapboxgl.ScaleControl({
+        maxWidth: 125,
+        unit: 'imperial'
+      }), 'bottom-left');
+      map.on('error', e => {
+        console.error('Mapbox error:', e.error);
+        const message = String(e.error?.message || 'Unknown Mapbox request error');
+        if (/401|403|unauthorized|forbidden|token|style/i.test(message)) {
+          showError('Mapbox could not load its basemap. Check that your public token is active and permitted for localhost:8000. Details: ' + message);
+        }
+      });
+
+      // Lab 6 pattern: wait for the map style before adding sources and layers.
+      map.on('load', async () => {
+        try {
+          const urls = [
+            './data/us_states.geojson',
+            './data/state_year_metrics.json',
+            './data/state_hazard.json'
+          ];
+          const responses = await Promise.all(urls.map(url => fetch(url)));
+          for (let i = 0; i < responses.length; i++) {
+            if (!responses[i].ok) throw new Error(`${urls[i]} returned HTTP ${responses[i].status}`);
+          }
+          [statesGeoJSON, stateRows, hazardRows] = await Promise.all(responses.map(r => r.json()));
+          statesGeoJSON.features.forEach(f => {
+            f.properties.GEOID = String(f.properties.GEOID).padStart(2, '0');
+          });
+          stateRows.forEach(r => { r.GEOID = String(r.GEOID).padStart(2, '0'); });
+          hazardRows.forEach(r => { r.STATE_FIPS = String(r.STATE_FIPS).padStart(2, '0'); });
+          buildCategoryMetrics();
+          const hazardCount = sumOf(hazardRows, 'event_count');
+          const stateCount = sumOf(stateRows, 'event_count');
+          if (hazardCount !== stateCount) {
+            throw new Error(`Hazard counts (${hazardCount}) do not reconcile with state counts (${stateCount}). Regenerate all JSON files from the same pipeline.`);
+          }
+          if (statesGeoJSON.features.length !== 51 || stateRows.length !== 561) {
+            throw new Error(`Expected 51 state polygons and 561 state-year rows; found ${statesGeoJSON.features.length} and ${stateRows.length}`);
+          }
+
+          const hazardPicker = $('category-select');
+          HAZARD_CATEGORIES.slice(1).forEach(group => {
+            const option = document.createElement('option');
+            option.value = group.id;
+            option.textContent = group.label;
+            hazardPicker.append(option);
+          });
+          hazardPicker.addEventListener('change', () => {
+            category = hazardPicker.value;
+            hoverPopup.remove();
+            refresh();
+          });
+
+          const picker = $('state-select');
+          statesGeoJSON.features.slice().sort((a, b) => a.properties.NAME.localeCompare(b.properties.NAME))
+            .forEach(f => {
+              const option = document.createElement('option');
+              option.value = f.properties.GEOID;
+              option.textContent = f.properties.NAME;
+              picker.append(option);
+            });
+
+          map.addSource('states', { type: 'geojson', data: mapFeatureData() });
+          map.addLayer({
+            id: 'state-fill', type: 'fill', source: 'states',
+            paint: {
+              'fill-color': stepExpression('property_damage_usd', DAMAGE_CLASSES),
+              'fill-opacity': 0.9
+            }
+          });
+          map.addLayer({
+            id: 'state-outline', type: 'line', source: 'states',
+            paint: { 'line-color': '#506a70', 'line-width': 0.7 }
+          });
+          map.addLayer({
+            id: 'state-focus', type: 'line', source: 'states',
+            filter: ['==', ['get', 'GEOID'], ''],
+            paint: { 'line-color': '#f09082', 'line-width': 3.4 }
+          });
+
+          // One source of truth for the selected year, variable and state.
+          $('year-slider').addEventListener('input', e => {
+            stopStory();
+            setStoryYear(e.target.value);
+          });
+          document.querySelectorAll('[data-metric]').forEach(button => {
+            button.addEventListener('click', () => {
+              metric = button.dataset.metric;
+              document.querySelectorAll('[data-metric]').forEach(b =>
+                b.setAttribute('aria-pressed', String(b === button)));
+              refresh();
+            });
+          });
+          picker.addEventListener('change', () => {
+            selectedFips = picker.value || null;
+            hoveredFips = null;
+            hoverPopup.remove();
+            refresh();
+            flyToState(selectedFips);
+            if (selectedFips) { stopStory(); openStateProfile(selectedFips); }
+          });
+          $('reset-button').addEventListener('click', () => {
+            stopStory();storyStarted=false;
+            storyMapMode='annual';
+            document.querySelectorAll('[data-story-map]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.storyMap==='annual')));
+            storyRankMode='cumulative';
+            document.querySelectorAll('[data-story-rank]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.storyRank==='cumulative')));
+            year = 2023;
+            metric = 'damage';
+            category = 'all';
+            selectedFips = null;
+            hoveredFips = null;
+            $('year-slider').value = String(year);
+            $('category-select').value = category;
+            picker.value = '';
+            document.querySelectorAll('[data-metric]').forEach(b =>
+              b.setAttribute('aria-pressed', String(b.dataset.metric === metric)));
+            hoverPopup.remove();
+            refresh();
+            flyToState(null);
+          });
+
+          map.on('mousemove', 'state-fill', e => {
+            const feature = e.features[0];
+            if (!feature) return;
+            map.getCanvas().style.cursor = 'pointer';
+            showHoverPopup(feature, e.lngLat);
+            if (selectedFips) return;
+            const fips = feature.properties.GEOID;
+            if (hoveredFips !== fips) { hoveredFips = fips; updateDashboard(); }
+          });
+          map.on('mouseleave', 'state-fill', () => {
+            map.getCanvas().style.cursor = '';
+            hoverPopup.remove();
+            if (!selectedFips && hoveredFips) { hoveredFips = null; updateDashboard(); }
+          });
+          map.on('click', e => {
+            const features = map.queryRenderedFeatures(e.point, { layers: ['state-fill'] });
+            selectedFips = features.length ? features[0].properties.GEOID : null;
+            hoveredFips = null;
+            picker.value = selectedFips || '';
+            hoverPopup.remove();
+            refresh();
+            if (selectedFips) { stopStory(); openStateProfile(selectedFips); }
+          });
+
+          renderResearchAnswer();
+          refresh();
+          $status.textContent = `Ready · ${statesGeoJSON.features.length} state/DC polygons · ${stateRows.length} state-year summaries · 2015–2025`;
+        } catch (error) {
+          showError(`Unable to load dashboard: ${error.message}.
+Verify web/data/us_states.geojson, state_year_metrics.json and state_hazard.json exist, and run python -m http.server 8000 --directory web from the project root.`);
+          console.error(error);
+        }
+      });
+    }
+
+    // About dialog works independently of the live Mapbox connection.
+    const aboutDialog = document.getElementById('about-dialog');
+    const aboutOpen = document.getElementById('about-open');
+    aboutOpen.addEventListener('click', () => {
+      if (!aboutDialog.open) {
+        stopStory();
+        aboutDialog.showModal();
+        aboutOpen.setAttribute('aria-expanded', 'true');
+      }
+    });
+    document.getElementById('about-close').addEventListener('click', () => aboutDialog.close());
+    aboutDialog.addEventListener('close', () => {
+      aboutOpen.setAttribute('aria-expanded', 'false');
+      aboutOpen.focus();
+    });
+    aboutDialog.addEventListener('click', event => {
+      if (event.target === aboutDialog) aboutDialog.close();
+    });
+
+    initializeCatalog();
+    initializeStateProfile();
+    initializeStory();
+
+    if (typeof mapboxgl === 'undefined') {
+      showError('Mapbox GL JS could not load. Check your internet connection and the Mapbox CDN script URL.');
+    } else {
+      initialize();
+    }
+  </script>
+</body>
+</html>

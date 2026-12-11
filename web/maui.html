@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Maui 2023 · Satellite Fire Detections | Weather Risk Explorer</title>
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.17.0/mapbox-gl.css" rel="stylesheet">
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.17.0/mapbox-gl.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 14px/1.5 system-ui, Arial, sans-serif; background: #273f46; color: #eef1e8; }
+    .layout { display: grid; grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); height: 100vh; }
+    aside { overflow: auto; padding: 26px; background: #2c424a; }
+    a { color: #efdca5; }
+    .eyebrow { color: #8fcbd0; letter-spacing: .13em; font-size: 11px; font-weight: 700; }
+    h1 { font-size: 27px; line-height: 1.12; margin: 12px 0; }
+    p { color: #dae2db; }
+    .panel { margin-top: 22px; padding: 16px; border-radius: 9px; background: #39545a; }
+    .big { font-size: 35px; font-weight: 750; color: #f4d18c; }
+    .small { font-size: 12px; color: #d6dfd7; }
+    input[type=range] { width: 100%; accent-color: #df907a; }
+    label { display: block; margin-bottom: 7px; font-weight: 650; }
+    button { background: #edd6a0; color: #253b43; padding: 9px 14px; border-radius: 5px; border: 0; cursor: pointer; font-weight: 650; }
+    button:focus-visible, a:focus-visible { outline: 2px solid #f4d18c; outline-offset: 3px; }
+    .footnote { font-size: 12px; line-height: 1.5; color: #e1e5e0; }
+    .map-panel { position: relative; min-width: 0; }
+    #map { position: absolute; inset: 0; }
+    #error { position: absolute; z-index: 5; top: 20px; left: 20px; right: 20px; background: #ffefd8; color: #783c31; padding: 16px; border-radius: 8px; }
+    #error[hidden] { display: none; }
+    .legend { position: absolute; right: 12px; bottom: 38px; background: #fff9eb; color: #2c424a; border-radius: 8px; padding: 12px; max-width: 245px; box-shadow: 0 4px 16px #17252e33; }
+    .legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; background: #ca503d; border-radius: 50%; }
+    @media(max-width: 760px) { .layout { display: block; height: auto; } aside { overflow: visible; } .map-panel { height: 65vh; min-height: 380px; } }
+  </style>
+</head>
+<body>
+<div class="layout">
+  <aside>
+    <a href="./index.html">← National dashboard</a>
+    <p class="eyebrow">SUPPLEMENTARY MAP · POINT GEOMETRY</p>
+    <h1>Maui Wildfires: Satellite Hotspots</h1>
+    <p>August 7–15, 2023 · VIIRS active-fire detections from NASA FIRMS</p>
+    <div class="panel">
+      <label for="day">Detection date (Hawaii local time)</label>
+      <output id="date-label" for="day">August 8, 2023</output>
+      <input id="day" type="range" min="7" max="15" value="8" step="1">
+      <div style="display:flex;justify-content:space-between"><span>Aug 7</span><span>Aug 15</span></div>
+      <p id="count-label">Loading detections…</p>
+      <div class="big" id="count">—</div>
+      <div class="small">Satellite hotspot observations for the selected view</div>
+      <p><button id="mode" type="button" aria-pressed="false">Show cumulative through date</button></p>
+    </div>
+    <p class="footnote"><strong>Interpretation:</strong> Each circle is a detected thermal anomaly at the reported coordinates. The dots are <em>not</em> an exact wildfire boundary, and more dots do not directly indicate more damaged buildings. FRP is fire radiative power measured in megawatts, not monetary loss.</p>
+    <p class="footnote">Source: <a href="https://firms.modaps.eosdis.nasa.gov/download/" target="_blank" rel="noopener">NASA FIRMS archive</a>. The main national map uses state <strong>polygons</strong>; this map uses VIIRS <strong>points</strong>.</p>
+    <p id="status" role="status">Preparing supplementary map…</p>
+  </aside>
+  <main class="map-panel" aria-label="Maui satellite fire hotspot map">
+    <div id="map"></div>
+    <div id="error" role="alert" hidden></div>
+    <div class="legend"><strong><i></i>VIIRS fire detections</strong><p style="margin:6px 0 0;color:#47565a;font-size:12px">Circle size varies with reported FRP. Click a point for detection details.</p></div>
+  </main>
+</div>
+<script>
+    const tokenPart1 = 'pk.eyJ1Ijoibmp1bmcwMyIsImEiOiJjbXY1az';
+    const tokenPart2 = 'RncjAwMXMyMnlxM3JqZWdoMW9nIn0.CZDz0PrR6ITIlbibWP9PzQ';
+    const MAPBOX_TOKEN = tokenPart1 + tokenPart2;
+    mapboxgl.accessToken = MAPBOX_TOKEN;
+
+  const dateLabel = document.getElementById('date-label');
+  const countLabel = document.getElementById('count-label');
+  const count = document.getElementById('count');
+  const slider = document.getElementById('day');
+  const mode = document.getElementById('mode');
+  const status = document.getElementById('status');
+  const error = document.getElementById('error');
+  let full = null;
+  let cumulative = false;
+  let map;
+
+  function dateText(day) {
+    return `August ${day}, 2023`;
+  }
+  function dateKey(day) {
+    return `2023-08-${String(day).padStart(2, '0')}`;
+  }
+  function visibleFeatures() {
+    const selected = dateKey(Number(slider.value));
+    return full.features.filter(f => cumulative
+      ? f.properties.local_date <= selected
+      : f.properties.local_date === selected);
+  }
+  function update() {
+    if (!full || !map || !map.getSource('hotspots')) return;
+    const selected = dateKey(Number(slider.value));
+    dateLabel.textContent = dateText(Number(slider.value));
+    const filtered = visibleFeatures();
+    map.getSource('hotspots').setData({type: 'FeatureCollection', features: filtered});
+    count.textContent = filtered.length.toLocaleString();
+    countLabel.textContent = (cumulative ? 'Cumulative detections through ' : 'Detections on ') + selected;
+  }
+
+  async function init() {
+    if (MAPBOX_TOKEN.includes('PASTE_')) {
+      throw new Error('Paste your public Mapbox token into maui.html first.');
+    }
+    const response = await fetch('./data/maui_hotspots.geojson');
+    if (!response.ok) {
+      throw new Error(`Cannot load maui_hotspots.geojson (HTTP ${response.status}). Run scripts/03_process_firms.py after downloading NASA FIRMS data.`);
+    }
+    full = await response.json();
+    if (full.type !== 'FeatureCollection' || !Array.isArray(full.features)) {
+      throw new Error('Invalid GeoJSON FeatureCollection.');
+    }
+    map = new mapboxgl.Map({
+      container: 'map',
+      style: 'mapbox://styles/mapbox/light-v11',
+      center: [-156.47, 20.85], zoom: 9.7,
+      projection: 'mercator'
+    });
+    map.addControl(new mapboxgl.NavigationControl(), 'top-right');
+    map.addControl(new mapboxgl.ScaleControl({maxWidth: 120, unit: 'imperial'}), 'bottom-left');
+
+    map.on('load', () => {
+      map.addSource('hotspots', {
+        type: 'geojson', data: {type:'FeatureCollection', features: []}
+      });
+      map.addLayer({
+        id: 'hotspot-circles', type: 'circle', source: 'hotspots',
+        paint: {
+          'circle-color': '#ca503d',
+          'circle-opacity': 0.7,
+          'circle-stroke-color': '#fff7e4',
+          'circle-stroke-width': 1,
+          'circle-radius': [
+            'interpolate', ['linear'], ['max', 0, ['coalesce', ['to-number', ['get','frp']], 0]],
+            0, 3, 10, 5, 100, 9, 1000, 14
+          ]
+        }
+      });
+      map.on('mouseenter', 'hotspot-circles', () => map.getCanvas().style.cursor = 'pointer');
+      map.on('mouseleave', 'hotspot-circles', () => map.getCanvas().style.cursor = '');
+      map.on('click', 'hotspot-circles', e => {
+        const p = e.features[0].properties;
+        const box = document.createElement('div');
+        const title = document.createElement('strong');
+        title.textContent = 'VIIRS thermal detection';
+        box.append(title, document.createElement('br'));
+        const label = document.createElement('span');
+        const frp = p.frp === null || p.frp === undefined ? 'not provided' : Number(p.frp).toFixed(2) + ' MW';
+        label.textContent = `${p.local_date} (HST) | FRP: ${frp} | Confidence: ${p.confidence || 'N/A'}`;
+        box.append(label);
+        new mapboxgl.Popup().setLngLat(e.lngLat).setDOMContent(box).addTo(map);
+      });
+      update();
+      status.textContent = `${full.features.length.toLocaleString()} archived detections loaded across the study period.`;
+    });
+    map.on('error', e => {
+      console.error(e.error);
+      status.textContent = 'Mapbox reported an error. Check browser console and token permissions.';
+    });
+  }
+  slider.addEventListener('input', update);
+  mode.addEventListener('click', () => {
+    cumulative = !cumulative;
+    mode.textContent = cumulative ? 'Show selected date only' : 'Show cumulative through date';
+    mode.setAttribute('aria-pressed', String(cumulative));
+    update();
+  });
+  init().catch(err => {
+    error.hidden = false;
+    error.textContent = err.message;
+    status.textContent = 'Supplementary map not ready.';
+    console.error(err);
+  });
+</script>
+</body>
+</html>
